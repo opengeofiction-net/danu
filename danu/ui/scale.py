@@ -85,7 +85,7 @@ def spacing_part(arrow: str, level: float, metres: float | None, step: float) ->
     head = f'{arrow} {format_ele(level)} m'
     if metres is None:
         return f'{head}: none within {label(SPACING_MAX_M)}'
-    if metres < 0.5:
+    if metres < 1:
         return f'{head}: on it'              # not '0 m (90.0°)': the cursor is on that contour
     return f'{head}: {metres:,.0f} m ({slope_degrees(step, max(metres, 1e-9)):.1f}°)'
 

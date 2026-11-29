@@ -2383,6 +2383,13 @@ class ContourLayer(QGraphicsItem):
         if not grid:
             return None
         cx, cy = math.floor(x / self.GRID), math.floor(y / self.GRID)
+        # past the furthest cell holding anything there is nothing to find:
+        # read off the grid only for a radius too far to walk out to - an
+        # infinite one - as it is every cell, and this is every mouse move
+        last = radius / self.GRID
+        if last > 1000:
+            xs, ys = [c[0] for c in grid], [c[1] for c in grid]
+            last = max(abs(cx - min(xs)), abs(cx - max(xs)), abs(cy - min(ys)), abs(cy - max(ys)))
         best, k = math.inf, 0
         while True:
             if k == 0:
@@ -2399,7 +2406,7 @@ class ContourLayer(QGraphicsItem):
                 if len(cand):
                     _t, dist = geometry.nearest_point_on_segments((x, y), self._seg_a[cand], self._seg_b[cand])
                     best = min(best, float(dist.min()))
-            if best <= k * self.GRID or k * self.GRID >= radius:
+            if best <= k * self.GRID or k * self.GRID >= radius or k >= last:
                 break
             k += 1
         return best if best <= radius else None

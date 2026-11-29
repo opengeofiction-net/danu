@@ -32,7 +32,7 @@ def test_the_numbers():
     assert scale.spacing_part('↓', 430, 62.0, 10) == '↓ 430 m: 62 m (9.2°)'
     assert scale.spacing_part('↑', 450, 140.0, 10) == '↑ 450 m: 140 m (4.1°)'
     assert scale.spacing_part('↑', 12.5, None, 2.5) == '↑ 12.5 m: none within 5 km'
-    assert scale.spacing_part('↓', 430, 0.2, 10) == '↓ 430 m: on it'
+    assert scale.spacing_part('↓', 430, 0.2, 10) == scale.spacing_part('↓', 430, 0.5, 10) == '↓ 430 m: on it'
 
 
 def brute(layer, x, y, ele):
@@ -56,7 +56,7 @@ def test_the_nearest_at_a_level_is_the_nearest_of_every_segment(window):
         lon, lat = 125 + rng.random(), -24 + rng.random()
         x, y = m.lonlat_to_scene(lon, lat)
         ele = float(rng.choice(levels + [7.0]))           # 7 m: a level nothing is drawn at
-        for radius in (500.0, 5000.0, 40000.0):
+        for radius in (500.0, 5000.0, 40000.0, math.inf):
             want = brute(layer, x, y, ele)
             got = layer.nearest_at_level(x, y, ele, radius)
             if want > radius:
