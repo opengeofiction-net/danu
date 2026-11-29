@@ -46,6 +46,7 @@ from . import about, config, crash, desktop, icons, josm, oauth, pending, scale,
 from . import autosave as autosave_ui
 from . import help as help_ui
 from . import mercator as m
+from . import rings as rings_ui
 from .autosave import AutoSaver
 from .background import Job
 from .busy_note import BusyNote
@@ -70,6 +71,7 @@ from .overlays import EnvelopeItem, UnreachedLayer
 from .pending import Pending
 from .published import PublishedDem
 from .reference import ReferenceItem
+from .rings import RingsItem
 from .scale import KmGrid, ScaleBar
 from .selection_panel import SelectionPanel
 from .send import Sender
@@ -474,6 +476,13 @@ class MainWindow(QMainWindow):
         self.km_grid = KmGrid()
         self.map.scene().addItem(self.km_grid)
         self.scale_bar = ScaleBar(self.map, self.km_grid)
+        # and rings at its spacing round what is selected, from View › Rings round selection
+        self.rings = RingsItem()
+        self.map.scene().addItem(self.rings)
+        self._rings_timer = QTimer(self)
+        self._rings_timer.setSingleShot(True)
+        self._rings_timer.setInterval(30)          # a drag's moves, or a selection and its edit, as one
+        self._rings_timer.timeout.connect(self.update_rings)
         # the difference (H3c): the published DEM fetched when it is first
         # asked for, and the exact build less it worked out on a worker
         # where each zone square's water reaches, worked out once and kept
@@ -628,7 +637,7 @@ class MainWindow(QMainWindow):
             for sig in (self._view_settle.timeout, self.surface_panel.styleChanged, self.editor.toolChanged,
                         self.loader.finished, self.elevation.changed, self.layer_chooser.group.idToggled,
                         self.layer_chooser.slider.valueChanged, self.edit_actions['view.magnify'].toggled,
-                        self.edit_actions['view.grid'].toggled):
+                        self.edit_actions['view.grid'].toggled, self.edit_actions['view.rings'].toggled):
                 sig.connect(lambda *_: self._session_timer.start())
         self.map.zoomChanged.connect(lambda _: self._view_settle.start())
         self.map.horizontalScrollBar().valueChanged.connect(lambda _: self._view_settle.start())
@@ -1301,6 +1310,26 @@ class MainWindow(QMainWindow):
         self.km_grid.set_wanted(on)
         self.scale_bar.follow()
 
+    def update_rings(self) -> None:
+        """View › Rings round selection (#207): the rings drawn again round
+        what is selected now, at the bar's spacing - or gone, with nothing
+        selected, too much, or the view off."""
+        self._rings_timer.stop()
+        if not self.edit_actions['view.rings'].isChecked():
+            self.rings.clear()
+            return
+        sources = rings_ui.sources_of(self.editor)
+        if len(sources) > rings_ui.MOST:
+            self.rings.clear()
+            self.statusBar().showMessage(f'rings: {rings_ui.describe(sources)} selected - '
+                                         f'more than {rings_ui.MOST} are not ringed')
+            return
+        step = rings_ui.step_for(self.scale_bar.metres, sources)
+        if step is None:
+            self.rings.clear()
+            return
+        self.rings.set_rings(sources, self.scale_bar.metres, step)
+
     def pick_up(self):
         """Space: the elevation of the contour under the cursor, if one is
         within reach; nothing there changes nothing."""
@@ -1359,6 +1388,7 @@ class MainWindow(QMainWindow):
                 ('view.magnify', '&Magnify', None),
                 # toggled shows the kilometre grid, below (#207)
                 ('view.grid', '&Grid', None),
+                ('view.rings', '&Rings round selection', None),
                 # File › Open neighbouring square; named view.* still, as the
                 # keys kept in settings are
                 *((name, f'&{word}', lambda _=False, dx=dx, dy=dy: self.move_set(dx, dy))
@@ -1368,7 +1398,7 @@ class MainWindow(QMainWindow):
             self._logged(a, name)
             if fn is not None:
                 a.triggered.connect(fn)
-            if name.startswith('tool.') or name in ('view.magnify', 'view.grid'):
+            if name.startswith('tool.') or name in ('view.magnify', 'view.grid', 'view.rings'):
                 a.setCheckable(True)
             self.edit_actions[name] = a
         e = self.edit_actions
@@ -1479,6 +1509,12 @@ class MainWindow(QMainWindow):
         e['view.grid'].setToolTip('lines the scale bar\'s length apart, laid from the south-west corner of the square '
                                   'in the middle of the map')
         e['view.grid'].toggled.connect(self.show_grid)
+        view.addAction(e['view.rings'])
+        e['view.rings'].setToolTip('up to five rings the grid\'s spacing apart round what is selected: '
+                                   'circles round a spot height, outlines round a way')
+        e['view.rings'].toggled.connect(lambda _: self.update_rings())
+        for sig in (self.editor.selectionChanged, self.editor.edited, self.scale_bar.measured):
+            sig.connect(lambda *_: self._rings_timer.start() if e['view.rings'].isChecked() else None)
         view.addAction(e['view.josm'])
         view.addSeparator()
         # the surface panel's three overlays, the same choices as its boxes

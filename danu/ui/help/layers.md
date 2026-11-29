@@ -119,3 +119,12 @@ couple of percent, and further from it, nearer the poles, they drift - some
 six percent two degrees away at 60° north. Zoomed out to
 more than a few degrees across the grid is not drawn, as one spacing would
 not be true across it.
+
+**View › Rings round selection** (**Ctrl+Shift+G**) draws five rings the
+grid's spacing apart round what is selected: circles round a spot height,
+outlines either side of a way - a river, a coastline, a ridge, a contour -
+and round a lake chosen in the Gone panel. With many nodes picked, circles
+round the spot heights among them and outlines round the ways the rest are
+on; where two would cross they merge, each ring the distance from the
+nearest. Each is labelled at its highest point on screen. Choose what to
+ring as anything else is chosen - a click, **Ctrl+F**, or **Pick**.

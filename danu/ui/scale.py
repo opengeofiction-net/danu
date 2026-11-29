@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import math
 
-from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, Qt
+from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import QGraphicsItem, QWidget
 
@@ -162,6 +162,8 @@ class ScaleBar(QWidget):
     """Bottom-left of the map: the bar, and its length - 'grid 1 km' while the
     grid is shown at it. Clicks go through to the map."""
 
+    measured = Signal(int)       # the bar's length in metres, when it changes - the rings' spacing
+
     def __init__(self, view, grid: KmGrid | None = None):
         super().__init__(view)
         self.view = view
@@ -217,9 +219,12 @@ class ScaleBar(QWidget):
         shown = self.grid is not None and self.grid.wanted and not wide
         text = f'grid {label(metres)}' if shown else label(metres)
         if (metres, round(px, 1), text) != (self.metres, round(self.px, 1), self.text):
+            changed = metres != self.metres
             self.metres, self.px, self.text = metres, px, text
             self.place()
             self.update()
+            if changed:
+                self.measured.emit(metres)
 
     def place(self) -> None:
         vp = self._viewport.geometry()

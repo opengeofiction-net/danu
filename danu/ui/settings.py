@@ -95,6 +95,8 @@ DEFAULT_KEYS = {
     'view.magnify': 'V',
     # the kilometre grid, the scale bar's length apart - #207
     'view.grid': 'Ctrl+G',
+    # and rings at that spacing round what is selected - #207
+    'view.rings': 'Ctrl+Shift+G',
     # the open set a square west, east, north or south: the arrows the map's
     # own keys are not, with Alt
     'view.set_west': 'Alt+Left',
