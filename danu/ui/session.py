@@ -3,7 +3,7 @@
 ``~/.local/share/danu/session.json``, beside the autosave: the working set,
 the view on it, the window with its panels where they were and which are
 open, the layer under the map, the surface panel's choices and whether a
-surface was built, the tool, the loupe and the active elevation. Written as
+surface was built, the tool, the loupe, the grid and the active elevation. Written as
 the map comes to rest and as any of those is chosen, as well as on closing,
 so a Danu killed reopens where it was too; read when Danu starts with no
 square named. A surface that was built is built again - a surface is never
@@ -57,6 +57,7 @@ def capture(win) -> dict:
                       'contours': p.contour_style}
     out['tool'] = win.editor.tool
     out['magnify'] = win.loupe.on
+    out['grid'] = win.km_grid.wanted
     return out
 
 
@@ -123,6 +124,7 @@ def restore(win, data: dict) -> bool:
     if data.get('tool') in ('select', 'draw', 'spot', 'measure'):
         win.editor.set_tool(data['tool'])
     win.edit_actions['view.magnify'].setChecked(bool(data.get('magnify')))
+    win.edit_actions['view.grid'].setChecked(bool(data.get('grid')))
     ws = data.get('set')
     if not ws:
         return False

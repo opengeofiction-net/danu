@@ -93,6 +93,8 @@ DEFAULT_KEYS = {
     'view.josm_surface': 'Shift+J',
     # V for view closer: the loupe at the cursor, on and off - H3d
     'view.magnify': 'V',
+    # the kilometre grid, the scale bar's length apart - #207
+    'view.grid': 'Ctrl+G',
     # the open set a square west, east, north or south: the arrows the map's
     # own keys are not, with Alt
     'view.set_west': 'Alt+Left',

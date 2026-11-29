@@ -102,3 +102,16 @@ full - and, once the data drop has answered, which zone the square is in. A squa
 uploaded: its **X** is a link to message **admin** on OpenGeofiction to set
 one up. The status bar's own tooltip, on the left, holds its last three
 messages.
+
+## Scale and grid
+
+The bar at the bottom left of the map is a length on the ground, measured
+at the middle of the map: 1, 2 or 5 times a power of ten metres, about a
+hundred pixels long.
+
+**View › Grid** (**Ctrl+G**) draws lines the bar's length apart, so the grid
+follows the zoom - the bar then reads *grid 1 km*. They are laid from the
+south-west corner of the square in the middle of the map and are true at its
+middle; across the square they are within a couple of percent. Zoomed out to
+more than a few degrees across the grid is not drawn, as one spacing would
+not be true across it.
