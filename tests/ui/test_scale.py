@@ -139,6 +139,31 @@ def test_zoomed_out_the_grid_goes_and_the_bar_says_why(view):
     assert grid.isVisible() and bar.text.startswith('grid')
 
 
+def test_narrowed_past_the_limit_at_one_zoom_the_grid_comes_back(view, qtbot):
+    """Crossing 4° with nothing else changing - not the length, not the
+    square - shows and hides the grid, and the bar says so, both ways."""
+    v, grid, bar = view
+    v.set_zoom(8)                   # 1,400 px is 7.7° across here, 600 px 3.3°
+    v.center_on_lonlat(126.5, -23.5)
+    grid.set_wanted(True)
+    v.resize(1400, 600)
+    qtbot.waitUntil(lambda: bar.wide(), timeout=2000)
+    bar.follow()
+    assert not grid.isVisible() and not bar.text.startswith('grid')
+    length, origin = bar.metres, grid.origin
+    v.resize(600, 600)
+    qtbot.waitUntil(lambda: not bar.wide(), timeout=2000)
+    v.center_on_lonlat(126.5, -23.5)
+    bar.follow()
+    assert (bar.metres, grid.origin) == (length, origin), 'the test is of visibility alone'
+    assert grid.isVisible() and bar.text.startswith('grid')
+    v.resize(1400, 600)
+    qtbot.waitUntil(lambda: bar.wide(), timeout=2000)
+    v.center_on_lonlat(126.5, -23.5)
+    bar.follow()
+    assert not grid.isVisible() and not bar.text.startswith('grid') and 'grid' in bar.toolTip()
+
+
 def test_a_grid_too_fine_to_draw_is_not_drawn(view):
     v, grid, _ = view
     grid.step = 1e-3

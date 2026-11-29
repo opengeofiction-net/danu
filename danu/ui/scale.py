@@ -96,12 +96,13 @@ class KmGrid(QGraphicsItem):
         origin = m.lonlat_to_scene(lon0, lat0)
         step = spacing_m / metres_per_scene_unit(lat0 + 0.5)
         show = self.wanted and not wide
-        if (show, spacing_m, origin, step) == (self.isVisible(), self.spacing_m, self.origin, self.step):
-            return False
-        self.spacing_m, self.origin, self.step = spacing_m, origin, step
-        self.setVisible(show)
-        self.update()
-        return True
+        changed = show != self.isVisible()
+        self.setVisible(show)                # whether or not the lines moved: zoomed in past 4° they did not
+        if (spacing_m, origin, step) != (self.spacing_m, self.origin, self.step):
+            self.spacing_m, self.origin, self.step = spacing_m, origin, step
+            self.update()
+            changed = True
+        return changed
 
     def lines(self, rect: QRectF) -> tuple[list[float], list[float]]:
         """The scene x of each line down and y of each line across in ``rect``."""
@@ -180,7 +181,8 @@ class ScaleBar(QWidget):
             self.setToolTip('the grid is shown when the map is under '
                             f'{GRID_MAX_DEG:g}° across' if self.grid.wanted and wide else
                             'measured on the ground at the middle of the map')
-        shown = self.grid is not None and self.grid.isVisible()
+        # what was meant, not what was realised: the grid is shown, or not, at it
+        shown = self.grid is not None and self.grid.wanted and not wide
         text = f'grid {label(metres)}' if shown else label(metres)
         if (metres, round(px, 1), text) != (self.metres, round(self.px, 1), self.text):
             self.metres, self.px, self.text = metres, px, text
