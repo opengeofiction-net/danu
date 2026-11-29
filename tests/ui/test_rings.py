@@ -89,7 +89,7 @@ def test_a_long_winding_way_is_quick():
     line = np.column_stack([np.cumsum(np.cos(ang)), np.cumsum(np.sin(ang))]) * 2 + 1000
     t0 = time.perf_counter()
     rings = traced(lines=[line], radii=[100, 200, 300, 400, 500], region=(0, 0, 2000, 2000), cell=2.0)
-    assert time.perf_counter() - t0 < 1.0 and len(rings) >= 5
+    assert time.perf_counter() - t0 < 5.0 and len(rings) >= 5      # some 0.1 s here; room for a busy runner
 
 
 def test_the_spacing_is_the_bars_length_where_the_ringed_thing_is():
