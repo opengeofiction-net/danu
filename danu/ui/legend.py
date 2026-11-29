@@ -42,6 +42,7 @@ from PySide6.QtWidgets import QWidget
 from ..core.ladder import format_ele
 from ..surface import difference as surface_difference
 from ..surface import shade
+from . import scale
 from .surface import RAMPS, SurfaceLayer, SurfacePanel
 
 WIDTH = 22                 # the bar
@@ -49,6 +50,8 @@ GUTTER = 64                # room for the labels, on the map side of the bar
 MARGIN = 2                 # from the viewport's right edge
 WHEEL_FACTOR = 1.25        # a notch of the wheel: the window a quarter wider or narrower
 MIN_WIDTH = 1.0
+CAPTION = 14               # slope's caption under the bar: what its second scale is at
+SPACING_TICKS = (2.0, 5.0, 10.0, 20.0, 30.0)     # degrees marked with contour spacing in slope (#207)
 
 
 class Legend(QWidget):
@@ -62,8 +65,6 @@ class Legend(QWidget):
         self.view, self.layer, self.panel, self.elevation = view, layer, panel, elevation
         self.land: tuple[float, float] | None = None        # what the bar spans
         self.setCursor(Qt.CursorShape.SizeVerCursor)
-        self.setToolTip('the ramp as the surface shows it - drag to pinch about a height, '
-                        'wheel for the width, right click to pinch on the active elevation')
         # the viewport's resize, not the view's: the view is told first and
         # lays its viewport out afterwards, so a filter on the view reads the
         # size the viewport is about to stop having - measured, 398 while the
@@ -74,6 +75,10 @@ class Legend(QWidget):
         self._viewport = view.viewport()
         self._viewport.installEventFilter(self)
         self.panel.styleChanged.connect(self.refresh)
+        if elevation is not None:
+            # slope's second scale is at the ladder's step, which the cursor's square sets
+            elevation.ladderChanged.connect(lambda _: self.update())
+            elevation.changed.connect(lambda _: self.update())
         self.refresh()
         self.raise_()
 
@@ -91,8 +96,42 @@ class Legend(QWidget):
         self.setGeometry(vp.right() - w - MARGIN + 1, vp.top() + (vp.height() - h) // 2, w, h)
 
     def bar_rect(self) -> QRect:
-        """The coloured bar, in this widget's own coordinates."""
-        return QRect(self.width() - WIDTH, 8, WIDTH, self.height() - 16)
+        """The coloured bar, in this widget's own coordinates - in slope,
+        with room under it to say what its second scale is."""
+        below = CAPTION + 8 if self.slope else 8
+        return QRect(self.width() - WIDTH, 8, WIDTH, self.height() - 8 - below)
+
+    def step(self) -> float | None:
+        """The ladder's step at the active elevation: its interval, or the
+        gap to the rung above - or below, at the top. None with no elevation
+        to read, or a ladder of one rung."""
+        if self.elevation is None:
+            return None
+        ladder, active = self.elevation.ladder, self.elevation.value
+        if ladder.interval:
+            return float(ladder.interval)
+        up, down = ladder.above(active), ladder.below(active)
+        return up - active if up is not None else (active - down if down is not None else None)
+
+    def spacing_ticks(self) -> list[tuple[float, int, str]]:
+        """Slope's second scale (#207): at some angles up the bar, how far
+        apart contours at the ladder's step lie on ground that steep, as
+        (degrees, y, '5° 114 m') - those with room between the ends' labels and
+        each other."""
+        step = self.step()
+        if not self.slope or not step or self.land is None:
+            return []
+        r = self.bar_rect()
+        out, last = [], r.bottom() - 11          # clear of the 0° at the foot
+        for deg in SPACING_TICKS:
+            if deg >= self.land[1]:
+                break
+            y = self.y_for(deg)
+            if last - y < 14 or y - r.top() < 16:     # crowding the last, or the top's label
+                continue
+            out.append((deg, y, f'{deg:g}° {scale.apart_m(step, deg):,.0f} m'))
+            last = y
+        return out
 
     # -------------------------------------------------------------- data
     @property
@@ -129,6 +168,11 @@ class Legend(QWidget):
         else:
             land = shaded.dem[shaded.dem > 0]
             self.land = (float(land.min()), float(land.max())) if land.size and land.max() > land.min() else None
+        self.setToolTip(
+            'slope in degrees; beside it, how far apart contours a step of the ladder apart lie on ground '
+            'that steep' if self.slope else
+            'the ramp as the surface shows it - drag to pinch about a height, '
+            'wheel for the width, right click to pinch on the active elevation')
         self.place()
         self.setVisible(self.has_land)
         self.update()
@@ -254,6 +298,16 @@ class Legend(QWidget):
             top, low = f'{nice(hi)} m', f'{nice(lo)} m'
         p.drawText(QRect(labels.left(), r.top() - 2, labels.width(), 14), right, top)
         p.drawText(QRect(labels.left(), r.bottom() - 11, labels.width(), 14), right, low)
+        if self.slope:
+            ticks = self.spacing_ticks()
+            p.setPen(QPen(QColor(60, 60, 60), 1))
+            for _deg, y, text in ticks:
+                p.drawLine(r.left() - 4, y, r.left() - 1, y)
+                p.drawText(QRect(labels.left(), y - 7, labels.width() - 4, 14), right, text)
+            if ticks:
+                small = QFont(); small.setPointSize(7); p.setFont(small)
+                p.drawText(QRect(0, r.bottom() + 4, self.width(), CAPTION), int(Qt.AlignmentFlag.AlignRight),
+                           f'apart at {format_ele(self.step())} m')
         if style.scaling.mode == 'pinch' and not self.fixed:
             s = style.scaling
             y0, y1 = self.y_for(s.centre + s.width / 2), self.y_for(s.centre - s.width / 2)

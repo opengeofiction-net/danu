@@ -44,6 +44,10 @@ page back over whatever is open.
 - **W** and **S** step the active elevation by the small step, **2** and
   **X** by the big one; **Space** picks up the elevation of the contour under
   the cursor.
+- While drawing, the status bar says how far the cursor is from the nearest
+  contour a rung down and a rung up the ladder, and the slope that makes:
+  *↓ 430 m: 62 m (9.2°) · ↑ 450 m: 140 m (4.1°)*. It reads the contours, so
+  it needs no surface and works on a blank square beside drawn ones.
 - **Q** selects: click a contour or a node to move, delete or split it.
 - **Z** places a spot height; **M** measures a line and the ground along it.
 - **Ctrl+F** finds an element of the open squares by its id - `w-50092477`,

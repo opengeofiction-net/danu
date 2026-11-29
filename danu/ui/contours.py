@@ -2367,6 +2367,41 @@ class ContourLayer(QGraphicsItem):
                           in zip(cx[starts].tolist(), cy[starts].tolist(), starts, ends, strict=True)} if len(seg) else {}
         return self._seg_grid
 
+    def nearest_at_level(self, x: float, y: float, ele: float, radius: float) -> float | None:
+        """How far a scene point is from the nearest contour at ``ele``, in
+        scene units, if one is within ``radius``; None if not (#207).
+
+        Asked on every move of the mouse while drawing, so by the grid a ring
+        of cells at a time, outwards: a segment not in any cell seen yet lies
+        wholly outside them, at least ``k`` cells off after ring ``k``, so the
+        search stops once the nearest found is nearer than that. A box over
+        the whole radius was every segment on a large set - five kilometres
+        is some three hundred cells - and on roantra's 1.2 million that is
+        tens of milliseconds a move."""
+        self._ensure_arrays()
+        grid = self._segment_grid()
+        if not grid:
+            return None
+        cx, cy = math.floor(x / self.GRID), math.floor(y / self.GRID)
+        best, k = math.inf, 0
+        while True:
+            if k == 0:
+                cells = [(cx, cy)]
+            else:
+                cells = [(cx + i, cy - k) for i in range(-k, k + 1)] + [(cx + i, cy + k) for i in range(-k, k + 1)] \
+                    + [(cx - k, cy + j) for j in range(-k + 1, k)] + [(cx + k, cy + j) for j in range(-k + 1, k)]
+            parts = [grid[c] for c in cells if c in grid]
+            if parts:
+                cand = np.concatenate(parts)
+                cand = cand[np.abs(self._seg_ele[cand] - ele) < 1e-6]
+                if len(cand):
+                    _t, dist = geometry.nearest_point_on_segments((x, y), self._seg_a[cand], self._seg_b[cand])
+                    best = min(best, float(dist.min()))
+            if best <= k * self.GRID or k * self.GRID >= radius:
+                break
+            k += 1
+        return best if best <= radius else None
+
     def _graded_index(self):
         """What ``crossings_of`` asks of every contour, built once per build
         of the arrays rather than on every call: the segments by grid cell, and
