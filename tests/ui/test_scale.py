@@ -70,8 +70,9 @@ def test_the_bar_follows_the_zoom_and_sits_bottom_left(view):
     assert bar.geometry().left() - vp.left() == scale.MARGIN
     assert vp.bottom() - bar.geometry().bottom() == scale.MARGIN
     v.resize(700, 400)
-    assert vp.bottom() != v.viewport().geometry().bottom()
-    assert v.viewport().geometry().bottom() - bar.geometry().bottom() == scale.MARGIN
+    vp2 = v.viewport().geometry()
+    assert vp.bottom() != vp2.bottom() and vp2.contains(bar.geometry())
+    assert vp2.bottom() - bar.geometry().bottom() == scale.MARGIN
 
 
 def test_the_grid_is_off_until_asked_for(view):
@@ -156,7 +157,7 @@ def test_narrowed_past_the_limit_at_one_zoom_the_grid_comes_back(view, qtbot):
     v.center_on_lonlat(126.5, -23.5)
     bar.follow()
     assert (bar.metres, grid.origin) == (length, origin), 'the test is of visibility alone'
-    assert grid.isVisible() and bar.text.startswith('grid')
+    assert grid.isVisible() and bar.text.startswith('grid') and 'south-west' in bar.toolTip()
     v.resize(1400, 600)
     qtbot.waitUntil(lambda: bar.wide(), timeout=2000)
     v.center_on_lonlat(126.5, -23.5)

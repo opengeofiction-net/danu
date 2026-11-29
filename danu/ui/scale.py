@@ -12,8 +12,9 @@ grid's lines are the bar's length apart, so it follows the zoom with nothing
 to set. It is laid from the south-west corner of the square under the middle
 of the view and is true at that square's middle latitude: Mercator stretches
 the map north and south, and a square's top and bottom read a couple of
-percent from its middle at most. Zoomed out to more than a few degrees across,
-that is no longer so and the grid goes, which the bar's tooltip says.
+percent from its middle at most, and further off it drifts - some six
+percent two degrees away at 60 north. Zoomed out to more than a few degrees
+across the grid goes, which the bar's tooltip says.
 
 Ground distance is measured as the profile measures it, by
 ``core.profile.M_PER_DEG``, so the grid and a measured line agree.
@@ -178,10 +179,14 @@ class ScaleBar(QWidget):
         wide = self.wide()
         if self.grid is not None:
             self.grid.place(metres, lon, lat, wide)
-            self.setToolTip('the grid is shown when the map is under '
-                            f'{GRID_MAX_DEG:g}° across' if self.grid.wanted and wide else
-                            'measured on the ground at the middle of the map; View › Grid draws lines '
-                            'this far apart')
+            if not self.grid.wanted:
+                tip = 'measured on the ground at the middle of the map; View › Grid draws lines this far apart'
+            elif wide:
+                tip = f'the grid is shown when the map is under {GRID_MAX_DEG:g}° across'
+            else:
+                tip = ('the grid\'s spacing, measured at the middle of the square in the middle of the map, '
+                       'from whose south-west corner the lines start')
+            self.setToolTip(tip)
         # what was meant, not what was realised: the grid is shown, or not, at it
         shown = self.grid is not None and self.grid.wanted and not wide
         text = f'grid {label(metres)}' if shown else label(metres)

@@ -112,7 +112,8 @@ hundred pixels long.
 **View › Grid** (**Ctrl+G**) draws lines the bar's length apart, so the grid
 follows the zoom - the bar then reads *grid 1 km*. They start from the
 south-west corner of the square in the middle of the map, and are measured
-true at the square's middle latitude; to its top and bottom they are within a
-couple of percent. Zoomed out to
+true at the square's middle latitude: across that square they are within a
+couple of percent, and further from it, nearer the poles, they drift - some
+six percent two degrees away at 60° north. Zoomed out to
 more than a few degrees across the grid is not drawn, as one spacing would
 not be true across it.
