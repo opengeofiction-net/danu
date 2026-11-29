@@ -1454,7 +1454,7 @@ class MainWindow(QMainWindow):
         view = self.menuBar().addMenu('&View')
         view.addAction(e['view.magnify'])
         view.addAction(e['view.grid'])
-        e['view.grid'].setToolTip('lines the scale bar\'s length apart, laid from the corner of the square '
+        e['view.grid'].setToolTip('lines the scale bar\'s length apart, laid from the south-west corner of the square '
                                   'in the middle of the map')
         e['view.grid'].toggled.connect(self.show_grid)
         view.addAction(e['view.josm'])

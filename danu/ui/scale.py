@@ -119,7 +119,9 @@ class KmGrid(QGraphicsItem):
         if rect.isEmpty():
             return
         xs, ys = self.lines(rect)
-        if len(xs) + len(ys) > 2000:         # not at a sane zoom; place() hides it before this
+        # a backstop, not reached: the lines are the bar's length apart, 50 to 200
+        # pixels, so a view holds a few dozen. Drawing nothing beats hanging
+        if len(xs) + len(ys) > 2000:
             return
         painter.setPen(self._pen)
         for x in xs:
