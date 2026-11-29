@@ -133,6 +133,16 @@ def describe(sources: Sources) -> str:
     return ' and '.join(parts)
 
 
+def available() -> bool:
+    """Whether GDAL is here to trace with: every package has it, a bare
+    checkout's test job not."""
+    try:
+        from osgeo import gdal, ogr  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
 def trace(lines: list[np.ndarray], points: np.ndarray, radii: list[float], region: QRectF,
           cell: float) -> list[tuple[int, list[tuple[float, float]]]]:
     """The rings, as (which, points) in scene units: the contours at each of

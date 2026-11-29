@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 pytest.importorskip('PySide6')
+pytest.importorskip('osgeo.gdal')            # the rings are traced by GDAL; the ui job has none
 from PySide6.QtCore import QPointF, QRectF
 
 from danu.core import edits
@@ -192,3 +193,10 @@ def test_too_much_selected_is_not_ringed_and_says_so(ringing, monkeypatch):
 def test_the_rings_are_kept_in_the_session(ringing):
     from danu.ui import session
     assert session.capture(ringing)['rings'] is True
+
+
+def test_without_gdal_the_rings_say_why(ringing, monkeypatch):
+    monkeypatch.setattr(R, 'available', lambda: False)
+    spot(ringing)
+    ringing.update_rings()
+    assert not ringing.rings.shown and 'GDAL' in ringing.statusBar().currentMessage()

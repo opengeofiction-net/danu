@@ -1318,6 +1318,10 @@ class MainWindow(QMainWindow):
         if not self.edit_actions['view.rings'].isChecked():
             self.rings.clear()
             return
+        if not rings_ui.available():
+            self.rings.clear()
+            self.statusBar().showMessage('rings round the selection need GDAL, which this Danu has not got')
+            return
         sources = rings_ui.sources_of(self.editor)
         if len(sources) > rings_ui.MOST:
             self.rings.clear()
