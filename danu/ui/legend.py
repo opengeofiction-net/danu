@@ -76,7 +76,9 @@ class Legend(QWidget):
         self._viewport.installEventFilter(self)
         self.panel.styleChanged.connect(self.refresh)
         if elevation is not None:
-            # slope's second scale is at the ladder's step, which the cursor's square sets
+            # slope's second scale is at the ladder's step: its interval, which the
+            # cursor's square sets - and, a ladder of bare values having none, the
+            # gap from the active elevation, which moves as it does
             elevation.ladderChanged.connect(lambda _: self.update() if self.slope else None)
             elevation.changed.connect(lambda _: self.update() if self.slope else None)
         self.refresh()
@@ -114,12 +116,12 @@ class Legend(QWidget):
         step = up - active if up is not None else (active - down if down is not None else None)
         return step if step is not None and step > 0 else None
 
-    def spacing_ticks(self) -> list[tuple[float, int, str]]:
+    def spacing_ticks(self, step: float | None = None) -> list[tuple[float, int, str]]:
         """Slope's second scale (#207): at some angles up the bar, how far
         apart contours at the ladder's step lie on ground that steep, as
         (degrees, y, '5° 114 m') - those with room between the ends' labels and
-        each other."""
-        step = self.step()
+        each other. ``step`` the ladder's, if already read."""
+        step = self.step() if step is None else step
         if not self.slope or step is None or step <= 0 or self.land is None:
             return []
         r = self.bar_rect()
@@ -300,7 +302,8 @@ class Legend(QWidget):
         p.drawText(QRect(labels.left(), r.top() - 2, labels.width(), 14), right, top)
         p.drawText(QRect(labels.left(), r.bottom() - 11, labels.width(), 14), right, low)
         if self.slope:
-            ticks = self.spacing_ticks()
+            step = self.step()                   # once: the ticks and their caption at one step
+            ticks = self.spacing_ticks(step)
             p.setPen(QPen(QColor(60, 60, 60), 1))
             for _deg, y, text in ticks:
                 p.drawLine(r.left() - 4, y, r.left() - 1, y)
@@ -308,7 +311,7 @@ class Legend(QWidget):
             if ticks:
                 small = QFont(); small.setPointSize(7); p.setFont(small)
                 p.drawText(QRect(0, r.bottom() + 4, self.width(), CAPTION), int(Qt.AlignmentFlag.AlignRight),
-                           f'apart at {format_ele(self.step())} m')
+                           f'apart at {format_ele(step)} m')
         if style.scaling.mode == 'pinch' and not self.fixed:
             s = style.scaling
             y0, y1 = self.y_for(s.centre + s.width / 2), self.y_for(s.centre - s.width / 2)

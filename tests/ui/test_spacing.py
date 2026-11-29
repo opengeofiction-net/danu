@@ -32,6 +32,7 @@ def test_the_numbers():
     assert scale.spacing_part('↓', 430, 62.0, 10) == '↓ 430 m: 62 m (9.2°)'
     assert scale.spacing_part('↑', 450, 140.0, 10) == '↑ 450 m: 140 m (4.1°)'
     assert scale.spacing_part('↑', 12.5, None, 2.5) == '↑ 12.5 m: none within 5 km'
+    assert scale.spacing_part('↓', 430, 0.2, 10) == '↓ 430 m: on it'
 
 
 def brute(layer, x, y, ele):
