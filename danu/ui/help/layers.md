@@ -126,5 +126,6 @@ outlines either side of a way - a river, a coastline, a ridge, a contour -
 and round a lake chosen in the Gone panel. With many nodes picked, circles
 round the spot heights among them and outlines round the ways the rest are
 on; where two would cross they merge, each ring the distance from the
-nearest. Each is labelled at its highest point on screen. Choose what to
+nearest. Each is labelled at its highest point on screen, kept a little in
+from the edges so the label is not cut off. Choose what to
 ring as anything else is chosen - a click, **Ctrl+F**, or **Pick**.
