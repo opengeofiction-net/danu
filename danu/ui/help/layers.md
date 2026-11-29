@@ -57,8 +57,9 @@ panel's **Show** chooses how:
 - **shaded relief** - colour by height, shaded by the slope.
 - **hillshade** - the shading alone.
 - **relief** - colour by height alone.
-- **slope** - steepness. Beside the legend, how far apart contours a step
-  of the ladder apart lie on ground that steep: *5° 114 m* at 10 m.
+- **slope** - steepness. Down the legend, how far apart contours one
+  ladder step apart lie on ground that steep - *5° 114 m* - with the step
+  under the bar: *apart at 10 m*.
 - **difference** - against the surface the server last published: red where
   yours is higher, blue where it is lower, clear where it has not moved. What
   has your editing actually changed?

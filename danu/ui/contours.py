@@ -2393,6 +2393,8 @@ class ContourLayer(QGraphicsItem):
             parts = [grid[c] for c in cells if c in grid]
             if parts:
                 cand = np.concatenate(parts)
+                # a level is the same level within a micrometre: both are read from
+                # ele tags or stepped along a ladder, format_ele's millimetres apart
                 cand = cand[np.abs(self._seg_ele[cand] - ele) < 1e-6]
                 if len(cand):
                     _t, dist = geometry.nearest_point_on_segments((x, y), self._seg_a[cand], self._seg_b[cand])

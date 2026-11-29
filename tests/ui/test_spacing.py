@@ -64,6 +64,26 @@ def test_the_nearest_at_a_level_is_the_nearest_of_every_segment(window):
                 assert got == pytest.approx(want, rel=1e-9), (lon, lat, ele, radius)
 
 
+def test_the_nearest_is_exact_from_the_edge_of_a_cell(window):
+    """The search stops once what it found is no further than the cells it
+    has not looked in can be - which from a point on the far edge of its
+    own cell is exactly ``k`` cells after ring ``k``. Points on the edges
+    and corners of cells, against every segment."""
+    layer = window.contours
+    layer._ensure_arrays()
+    g = layer.GRID
+    levels = sorted(set(layer._seg_ele.tolist()))
+    x0, y0 = m.lonlat_to_scene(125.1, -23.1)
+    for i in range(40):
+        cx, cy = math.floor(x0 / g) + 3 * i, math.floor(y0 / g) + 2 * i
+        for fx, fy in ((0.0, 0.0), (1 - 1e-9, 0.5), (0.5, 1 - 1e-9), (1 - 1e-9, 1 - 1e-9)):
+            x, y = (cx + fx) * g, (cy + fy) * g
+            ele = levels[i % len(levels)]
+            want = brute(layer, x, y, ele)
+            got = layer.nearest_at_level(x, y, ele, 1e5)
+            assert (got is None and want > 1e5) or got == pytest.approx(want, rel=1e-9), (i, fx, fy)
+
+
 def test_the_nearest_follows_an_edit(window):
     """The grid is kept as edited: a 30 m contour drawn nearer is found."""
     from danu.core import edits

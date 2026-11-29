@@ -77,8 +77,8 @@ class Legend(QWidget):
         self.panel.styleChanged.connect(self.refresh)
         if elevation is not None:
             # slope's second scale is at the ladder's step, which the cursor's square sets
-            elevation.ladderChanged.connect(lambda _: self.update())
-            elevation.changed.connect(lambda _: self.update())
+            elevation.ladderChanged.connect(lambda _: self.update() if self.slope else None)
+            elevation.changed.connect(lambda _: self.update() if self.slope else None)
         self.refresh()
         self.raise_()
 
@@ -111,7 +111,8 @@ class Legend(QWidget):
         if ladder.interval:
             return float(ladder.interval)
         up, down = ladder.above(active), ladder.below(active)
-        return up - active if up is not None else (active - down if down is not None else None)
+        step = up - active if up is not None else (active - down if down is not None else None)
+        return step if step is not None and step > 0 else None
 
     def spacing_ticks(self) -> list[tuple[float, int, str]]:
         """Slope's second scale (#207): at some angles up the bar, how far
@@ -119,7 +120,7 @@ class Legend(QWidget):
         (degrees, y, '5° 114 m') - those with room between the ends' labels and
         each other."""
         step = self.step()
-        if not self.slope or not step or self.land is None:
+        if not self.slope or step is None or step <= 0 or self.land is None:
             return []
         r = self.bar_rect()
         out, last = [], r.bottom() - 11          # clear of the 0° at the foot

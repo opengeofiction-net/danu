@@ -66,7 +66,7 @@ def label(metres: int) -> str:
 
 
 # ------------------------------------------------- contour spacing (#207, 2)
-SPACING_MAX_M = 5000.0     # a contour further than this from the cursor is not looked for
+SPACING_MAX_M = 5000       # a contour further than this from the cursor is not looked for
 
 
 def slope_degrees(rise: float, run: float) -> float:
@@ -84,7 +84,7 @@ def spacing_part(arrow: str, level: float, metres: float | None, step: float) ->
     contour at it is, and the slope that makes at ``step`` metres between."""
     head = f'{arrow} {format_ele(level)} m'
     if metres is None:
-        return f'{head}: none within {label(int(SPACING_MAX_M))}'
+        return f'{head}: none within {label(SPACING_MAX_M)}'
     return f'{head}: {metres:,.0f} m ({slope_degrees(step, max(metres, 1e-9)):.1f}°)'
 
 
