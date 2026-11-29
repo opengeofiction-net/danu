@@ -180,7 +180,8 @@ class ScaleBar(QWidget):
             self.grid.place(metres, lon, lat, wide)
             self.setToolTip('the grid is shown when the map is under '
                             f'{GRID_MAX_DEG:g}° across' if self.grid.wanted and wide else
-                            'measured on the ground at the middle of the map')
+                            'measured on the ground at the middle of the map; View › Grid draws lines '
+                            'this far apart')
         # what was meant, not what was realised: the grid is shown, or not, at it
         shown = self.grid is not None and self.grid.wanted and not wide
         text = f'grid {label(metres)}' if shown else label(metres)
