@@ -25,6 +25,6 @@ def test_a_half_metre_is_burned_rounded_and_quietly(tmp_path, capfd):
     capfd.readouterr()
     out = build.rasterise(gpkg, build.Grid(10, 11, 20, 21, 30.0), tmp_path)
     err = capfd.readouterr().err
-    assert 'cannot be exactly burned' not in err, err
+    assert 'Warning' not in err, err             # not GDAL's wording, which may change: nothing at all
     z = gdal.Open(str(out)).ReadAsArray()
     assert (z == 38).sum() > 10 and not ((z != 38) & (z != build.NODATA)).any()

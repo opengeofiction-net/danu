@@ -142,6 +142,7 @@ class TileFetcher(QObject):
                 if err in PERMANENT:
                     self.failed.add(key)
                     self.retry_at.pop(key, None)
+                    self.resent.discard(key)
                 elif key not in self.resent:
                     self.resent.add(key)
                     again = self._send(reply.request())

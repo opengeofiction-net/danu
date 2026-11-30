@@ -702,18 +702,19 @@ class Contours:
                 layer.SetSpatialFilterRect(west - reach, south - reach, east + reach, north + reach)
             else:
                 layer.SetSpatialFilterRect(west, south, east, north)
+            # quietly, as the build: a half metre - a lake's, a spot
+            # height's, a saddle's Z - rounded into Int16
             try:
-                if layer is self.cliffs:
-                    from . import cliff
-                    cliff.burn_feet(out, layer, abs(gt[5]))
-                elif layer is self.saddles:
-                    # its height the line's Z, as the build's -3d; burn
-                    # value 0, which RasterizeLayer adds to it
-                    gdal.RasterizeLayer(out, [1], layer, burn_values=[0],
-                                        options=['BURN_VALUE_FROM=Z', 'ALL_TOUCHED=FALSE'])
-                else:
-                    # quietly, as the build: a half metre rounded into Int16
-                    with gdal.quiet_errors():
+                with gdal.quiet_errors():
+                    if layer is self.cliffs:
+                        from . import cliff
+                        cliff.burn_feet(out, layer, abs(gt[5]))
+                    elif layer is self.saddles:
+                        # its height the line's Z, as the build's -3d; burn
+                        # value 0, which RasterizeLayer adds to it
+                        gdal.RasterizeLayer(out, [1], layer, burn_values=[0],
+                                            options=['BURN_VALUE_FROM=Z', 'ALL_TOUCHED=FALSE'])
+                    else:
                         gdal.RasterizeLayer(out, [1], layer,
                                             options=['ATTRIBUTE=ele', 'ALL_TOUCHED=FALSE'])
             finally:

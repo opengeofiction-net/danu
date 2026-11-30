@@ -548,7 +548,7 @@ def _is_water(way: Way) -> bool:
     return water_tags(way.tags) or landform_kind(way.tags) is not None
 
 
-@dataclass
+@dataclass(frozen=True)       # replaced, never changed: a paint culls them by arrays of where they were
 class Spot:
     """A node carrying an elevation, projected - R36's spot height.
 

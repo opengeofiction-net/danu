@@ -234,6 +234,8 @@ class RingsItem(QGraphicsObject):
         self._thin = {}
         self._traced = None
         self._gen += 1
+        # and what was asked for forgotten: a trace for the old selection,
+        # dropped by _take, would otherwise stand for one never coming
         self._asked = None
         box = sources.bounds()
         pad = (COUNT + 1) * step       # the outermost ring, and room above it for its label
