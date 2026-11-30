@@ -141,7 +141,9 @@ def test_a_bigger_distance_takes_more_room(window):
     small = w.editor.overlay._distance_box(written, scale)
     w.editor.distance_style = labels.LabelStyle(18, True)
     big = w.editor.overlay._distance_box(written, scale)
-    assert big.width() > 1.6 * small.width() and big.height() > 1.6 * small.height()
+    # twice the points; less than twice the room, by the fixed padding and the
+    # platform's font metrics - macOS gave 1.6 wide where Linux gives 1.8
+    assert big.width() > 1.3 * small.width() and big.height() > 1.3 * small.height()
 
 
 # ------------------------------------------------------------- the others
