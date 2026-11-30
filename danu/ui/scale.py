@@ -159,8 +159,8 @@ class KmGrid(QGraphicsItem):
 
 
 class ScaleBar(QWidget):
-    """Bottom-left of the map: the bar, and its length - 'grid 1 km' while the
-    grid is shown at it. Clicks go through to the map."""
+    """Bottom-left of the map: the bar, and its length - the grid's spacing
+    too, when it is shown. Clicks go through to the map."""
 
     measured = Signal(int)       # the bar's length in metres, when it changes - the rings' spacing
 
@@ -215,9 +215,7 @@ class ScaleBar(QWidget):
                 tip = ('the grid\'s spacing, measured at the middle of the square in the middle of the map, '
                        'from whose south-west corner the lines start')
             self.setToolTip(tip)
-        # what was meant, not what was realised: the grid is shown, or not, at it
-        shown = self.grid is not None and self.grid.wanted and not wide
-        text = f'grid {label(metres)}' if shown else label(metres)
+        text = label(metres)          # the grid, when shown, says itself
         if (metres, round(px, 1), text) != (self.metres, round(self.px, 1), self.text):
             changed = metres != self.metres
             self.metres, self.px, self.text = metres, px, text

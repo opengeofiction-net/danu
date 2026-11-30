@@ -80,23 +80,28 @@ def test_a_tile_is_asked_for_again_while_nothing_is_in_flight_and_never_once_ref
 
 class Reply:
     """Just enough of a QNetworkReply for _finished."""
-    def __init__(self, error, data=b''):
-        self._error, self._data = error, data
+    def __init__(self, error, data=b'', request=None):
+        self._error, self._data, self._request = error, data, request or QNetworkRequest()
     def error(self): return self._error
+    def request(self): return self._request
     def readAll(self): return self._data
     def deleteLater(self): pass
 
 
-def test_the_server_refusing_is_final_but_a_fault_on_the_way_is_retried_later():
+def test_the_server_refusing_is_final_but_a_fault_on_the_way_is_sent_again_then_retried_later(qapp):
     from PySide6.QtNetwork import QNetworkReply
     E = QNetworkReply.NetworkError
     f = RecordingFetcher()
     f._finished(('t', 5, 1, 1), Reply(E.ContentNotFoundError))
-    assert ('t', 5, 1, 1) in f.failed
-    f._finished(('t', 5, 2, 2), Reply(E.TimeoutError))
+    assert ('t', 5, 1, 1) in f.failed and not f.sent
+    req = f.request_for(LAYER, 5, 2, 2)
+    f._finished(('t', 5, 2, 2), Reply(E.ProtocolUnknownError, request=req))
+    assert [r.url() for r in f.sent] == [req.url()], 'the first fault: the same request, at once'
+    f._finished(('t', 5, 2, 2), Reply(E.TimeoutError, request=req))
     assert ('t', 5, 2, 2) not in f.failed and ('t', 5, 2, 2) in f.retry_at
+    f.sent.clear()
     f.request(LAYER, 5, 2, 2)
-    assert len(f.sent) == 0                     # too soon
+    assert len(f.sent) == 0                     # the second: not too soon
     f.retry_at[('t', 5, 2, 2)] = 0.0            # the wait is over
     f.request(LAYER, 5, 2, 2)
     assert len(f.sent) == 1
