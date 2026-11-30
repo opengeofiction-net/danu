@@ -164,7 +164,7 @@ sinkholes are spot heights, a saddle read as a pass.
 Every key can be changed in **File › Preferences…**; **Help › Keys** lists
 them as they are set now. Its **Labels** tab sets the size of the contours'
 elevations, the rings' distances and the distance while drawing, and whether
-each has a pale box behind it.
+each has a pale box behind it - the distance while drawing has one at first.
 
 ## 5. See the ground
 

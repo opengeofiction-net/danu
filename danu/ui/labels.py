@@ -3,8 +3,9 @@ drawn behind the text, for each kind of label that has the choice - the
 contours' elevations, the rings' distances, and the distance from the last
 node while drawing. Set in File › Preferences › Labels.
 
-Without a box a label is written as it always was: a contour's elevation
-haloed in white, a ring's distance in the rings' ink, bare. A box is a pale
+Without a box each kind is written its own way: a contour's elevation
+haloed in white and a ring's distance bare in the rings' ink, as they always
+were, and the drawing distance haloed. A box is a pale
 rounded rectangle under the text, for a label over busy tiles or a dark
 surface, where a halo is not enough.
 """
