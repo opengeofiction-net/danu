@@ -44,6 +44,7 @@ def left(make, zone, qtbot):
     w.layer_chooser.slider.setValue(60)
     w.edit_actions['tool.measure'].trigger()
     w.edit_actions['view.magnify'].trigger()
+    w.edit_actions['view.grid'].trigger()
     w.elevation.set(35)
     w.checks_dock.show()
     w.profile_dock.hide()
@@ -55,7 +56,7 @@ def test_written_as_it_goes_not_only_on_closing(left, qtbot):
     qtbot.waitUntil(lambda: left.session_path.exists(), timeout=3000)
     data = json.loads(left.session_path.read_text())
     assert data['set']['centre'] == 'S24E125' and data['view']['zoom'] == 11
-    assert data['surface']['mode'] == 'slope' and data['tool'] == 'measure' and data['magnify']
+    assert data['surface']['mode'] == 'slope' and data['tool'] == 'measure' and data['magnify'] and data['grid']
 
 
 def test_reopened_as_it_was_left(left, make, qtbot):
@@ -76,6 +77,7 @@ def test_reopened_as_it_was_left(left, make, qtbot):
     assert w.surface_panel.mode.currentText() == 'slope'
     assert w.layer_chooser.active is w.layer_chooser.items[1] and w.layer_chooser.slider.value() == 60
     assert w.editor.tool == 'measure' and w.loupe.on and w.controls.magnify.isChecked()
+    assert w.edit_actions['view.grid'].isChecked() and w.km_grid.wanted
     assert w.elevation.value == 35
     assert w.checks_dock.isVisibleTo(w) and not w.profile_dock.isVisibleTo(w)
 

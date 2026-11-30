@@ -58,6 +58,8 @@ def test_the_buttons_follow_the_window_as_it_is_resized(window, size, columns):
     assert all(len({b.x() for b in g}) == 1 for g in c.column.groups)
     assert min(b.x() for g in c.column.groups for b in g) == 0, 'no empty column first'
     assert all(c.rect().contains(b.geometry()) for g in c.column.groups for b in g)
+    # and clear of the scale bar in the corner below them (#207)
+    assert not c.geometry().intersects(w.scale_bar.geometry()), (c.geometry(), w.scale_bar.geometry())
 
 
 def test_a_map_shorter_than_a_group_still_starts_in_the_first_column(qtbot):

@@ -70,6 +70,7 @@ from .overlays import EnvelopeItem, UnreachedLayer
 from .pending import Pending
 from .published import PublishedDem
 from .reference import ReferenceItem
+from .scale import KmGrid, ScaleBar
 from .selection_panel import SelectionPanel
 from .send import Sender
 from .settings import REBUILD_KEY, REBUILD_MODES, Settings
@@ -469,6 +470,10 @@ class MainWindow(QMainWindow):
         self.splitDockWidget(self.elevation_panel, self.selection_panel, Qt.Orientation.Vertical)
         self.legend = Legend(self.map, self.surface, self.surface_panel, self.elevation)
         self.legend.changed.connect(self.profile_dock.plot.update)       # the fill follows the map's colours
+        # how big things are on the ground (#207): the bar always, the grid from View › Grid
+        self.km_grid = KmGrid()
+        self.map.scene().addItem(self.km_grid)
+        self.scale_bar = ScaleBar(self.map, self.km_grid)
         # the difference (H3c): the published DEM fetched when it is first
         # asked for, and the exact build less it worked out on a worker
         # where each zone square's water reaches, worked out once and kept
@@ -622,7 +627,8 @@ class MainWindow(QMainWindow):
         if self.session_path is not None:
             for sig in (self._view_settle.timeout, self.surface_panel.styleChanged, self.editor.toolChanged,
                         self.loader.finished, self.elevation.changed, self.layer_chooser.group.idToggled,
-                        self.layer_chooser.slider.valueChanged, self.edit_actions['view.magnify'].toggled):
+                        self.layer_chooser.slider.valueChanged, self.edit_actions['view.magnify'].toggled,
+                        self.edit_actions['view.grid'].toggled):
                 sig.connect(lambda *_: self._session_timer.start())
         self.map.zoomChanged.connect(lambda _: self._view_settle.start())
         self.map.horizontalScrollBar().valueChanged.connect(lambda _: self._view_settle.start())
@@ -1268,6 +1274,11 @@ class MainWindow(QMainWindow):
         s = self.surface_panel.opacity
         s.setValue(s.value() + (-5 if down else 5))
 
+    def show_grid(self, on: bool) -> None:
+        """View › Grid: the kilometre grid on or off, the bar saying so."""
+        self.km_grid.set_wanted(on)
+        self.scale_bar.follow()
+
     def pick_up(self):
         """Space: the elevation of the contour under the cursor, if one is
         within reach; nothing there changes nothing."""
@@ -1324,6 +1335,8 @@ class MainWindow(QMainWindow):
                 # toggled turns the loupe on and off, below: the button's toggle reaches it
                 # through setChecked, which triggers nothing
                 ('view.magnify', '&Magnify', None),
+                # toggled shows the kilometre grid, below (#207)
+                ('view.grid', '&Grid', None),
                 # File › Open neighbouring square; named view.* still, as the
                 # keys kept in settings are
                 *((name, f'&{word}', lambda _=False, dx=dx, dy=dy: self.move_set(dx, dy))
@@ -1333,7 +1346,7 @@ class MainWindow(QMainWindow):
             self._logged(a, name)
             if fn is not None:
                 a.triggered.connect(fn)
-            if name.startswith('tool.') or name == 'view.magnify':
+            if name.startswith('tool.') or name in ('view.magnify', 'view.grid'):
                 a.setCheckable(True)
             self.edit_actions[name] = a
         e = self.edit_actions
@@ -1440,6 +1453,10 @@ class MainWindow(QMainWindow):
 
         view = self.menuBar().addMenu('&View')
         view.addAction(e['view.magnify'])
+        view.addAction(e['view.grid'])
+        e['view.grid'].setToolTip('lines the scale bar\'s length apart, laid from the south-west corner of the square '
+                                  'in the middle of the map')
+        e['view.grid'].toggled.connect(self.show_grid)
         view.addAction(e['view.josm'])
         view.addSeparator()
         # the surface panel's three overlays, the same choices as its boxes

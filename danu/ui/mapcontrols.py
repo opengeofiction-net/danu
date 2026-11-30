@@ -22,6 +22,7 @@ from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPalette, QPen,
 from PySide6.QtWidgets import QButtonGroup, QMenu, QToolButton, QWidget, QWidgetAction
 
 from . import mercator as m
+from . import scale
 from .settings import DEFAULT_KEYS
 
 MARGIN = 8
@@ -475,7 +476,8 @@ class MapControls(QWidget):
         run off the bottom starts a column beside it - a short window holds
         the buttons in two."""
         vp = self._viewport.geometry()
-        room = max(vp.height() - 2 * MARGIN, SIZE)
+        # clear of the scale bar in the bottom-left corner (#207)
+        room = max(vp.height() - 2 * MARGIN - scale.HEIGHT - scale.MARGIN, SIZE)
         x = y = 0
         for group in self.column.groups:
             tall = len(group) * (SIZE + SPACING) - SPACING
