@@ -3,10 +3,10 @@
 ``~/.local/share/danu/session.json``, beside the autosave: the working set,
 the view on it, the window with its panels where they were and which are
 open, the layer under the map, the surface panel's choices and whether a
-surface was built, the tool, the loupe, the grid and the active elevation.
-Written as the map comes to rest and as any of those is chosen, as well as
-on closing, so a Danu killed reopens where it was too; read when Danu starts
-with no square named. A surface that was built is built again - a surface is never
+surface was built, the tool, the loupe, the grid, the rings and the active
+elevation. Written as the map comes to rest and as any of those is chosen, as
+well as on closing, so a Danu killed reopens where it was too; read when Danu
+starts with no square named. A surface that was built is built again - a surface is never
 kept, only that there was one - unless automatic rebuilds are off (#239),
 when it waits for Ctrl+R and the next session remembers it was wanted. At 3
 arcseconds, as every surface the editor
@@ -58,6 +58,7 @@ def capture(win) -> dict:
     out['tool'] = win.editor.tool
     out['magnify'] = win.loupe.on
     out['grid'] = win.km_grid.wanted
+    out['rings'] = win.edit_actions['view.rings'].isChecked()
     return out
 
 
@@ -125,6 +126,7 @@ def restore(win, data: dict) -> bool:
         win.editor.set_tool(data['tool'])
     win.edit_actions['view.magnify'].setChecked(bool(data.get('magnify')))
     win.edit_actions['view.grid'].setChecked(bool(data.get('grid')))
+    win.edit_actions['view.rings'].setChecked(bool(data.get('rings')))
     ws = data.get('set')
     if not ws:
         return False
