@@ -161,6 +161,7 @@ def test_contour_labels_take_the_size_and_the_box(window):
 
 
 def test_ring_labels_take_the_size(window, qtbot):
+    pytest.importorskip('osgeo.gdal')            # the rings are traced by GDAL; the ui job has none
     from danu.core import edits
     from danu.core.square import SquareName
     from danu.ui.tools import Selection
