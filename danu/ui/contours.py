@@ -53,6 +53,7 @@ from ..core.square import (
     water_tags,
 )
 from ..surface.ramp import Ramp, spectral
+from . import labels as labels_style
 from . import mercator as m
 from .mapview import box as _bbox
 from .mapview import device_scene_rect, update_around, visible_rect
@@ -673,6 +674,8 @@ class ContourLayer(QGraphicsItem):
         # ground a contour runs through, so a click that could mean either
         # means the small thing
         self.spots: dict[tuple[SquareName, int], Spot] = _Counted()
+        # how the contours' elevations are written: Preferences › Labels
+        self.label_style = labels_style.default('contours')
         # a peak, a saddle or a sinkhole with no ``ele`` (#191): the main map
         # has them by the thousand. Drawn hollow and picked, to be given one;
         # kept apart, so nothing that reads a spot height's level meets one
@@ -2602,8 +2605,8 @@ class ContourLayer(QGraphicsItem):
     def _paint_labels(self, painter: QPainter, rect: QRectF, scale: float, zoom: float):
         # one font per paint, not one per label: it is the cache's key as well
         # as what builds the outline
-        font = QFont()
-        font.setPointSize(FONT_PT)
+        style = self.label_style
+        font = style.font()
         halo = QPen(QColor(255, 255, 255, 220), 3.0)
         halo.setCosmetic(True)
         # tested in Python, not by a QPointF and rect.contains each: every Qt
@@ -2621,8 +2624,11 @@ class ContourLayer(QGraphicsItem):
             painter.translate(lab.x, lab.y)
             painter.rotate(lab.angle)
             painter.scale(1.0 / scale, 1.0 / scale)      # pixels, whatever the zoom
-            painter.setPen(halo)
-            painter.drawPath(tp)
+            if style.box:
+                labels_style.box_behind(painter, tp.boundingRect())
+            else:
+                painter.setPen(halo)
+                painter.drawPath(tp)
             painter.fillPath(tp, self.colour(lab.ele).darker(130))
             painter.restore()
             self.drawn_labels += 1

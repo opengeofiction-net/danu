@@ -479,6 +479,7 @@ class MainWindow(QMainWindow):
         # and rings at its spacing round what is selected, from View › Rings round selection
         self.rings = RingsItem()
         self.map.scene().addItem(self.rings)
+        self.apply_label_styles()
         self._rings_timer = QTimer(self)
         self._rings_timer.setSingleShot(True)
         self._rings_timer.setInterval(30)          # a drag's moves, or a selection and its edit, as one
@@ -1755,6 +1756,16 @@ class MainWindow(QMainWindow):
             self._drop_asked = None
             self.show_ground()
         self.published.url = s.url('published/dem')
+        self.apply_label_styles()
+
+    def apply_label_styles(self) -> None:
+        """Preferences › Labels: each kind of label's size and box, put to
+        the layer that writes it, and the map redrawn."""
+        s = self.settings
+        self.contours.label_style = s.label_style('contours')
+        self.rings.label_style = s.label_style('rings')
+        self.editor.distance_style = s.label_style('distance')
+        self.map.viewport().update()
 
     # ------------------------------------------------------------ panels
     TAB_ICONS = {'surface': icons.surface, 'gone': icons.gone, 'checks': icons.validation,

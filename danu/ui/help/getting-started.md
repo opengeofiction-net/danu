@@ -48,6 +48,8 @@ page back over whatever is open.
   contour a rung down and a rung up the ladder, and the slope that makes:
   *↓ 430 m: 62 m (9.2°) · ↑ 450 m: 140 m (4.1°)*. It reads the contours, so
   it needs no surface and works on a blank square beside drawn ones.
+- Placing nodes one by one, the distance from the last node is written
+  beside the pointer.
 - **Q** selects: click a contour or a node to move, delete or split it.
 - **Z** places a spot height; **M** measures a line and the ground along it.
 - **Ctrl+F** finds an element of the open squares by its id - `w-50092477`,
@@ -160,7 +162,9 @@ sinkholes are spot heights, a saddle read as a pass.
   across, and landforms with no height.
 
 Every key can be changed in **File › Preferences…**; **Help › Keys** lists
-them as they are set now.
+them as they are set now. Its **Labels** tab sets the size of the contours'
+elevations, the rings' distances and the distance while drawing, and whether
+each has a pale box behind it.
 
 ## 5. See the ground
 

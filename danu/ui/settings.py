@@ -359,6 +359,21 @@ class Settings:
     def update_checked(self, v: float):
         self.q.setValue('update/checked', float(v))
 
+    def label_style(self, kind: str):
+        """How a kind of label is written (``labels.KINDS``): its size in
+        points, held to what Preferences offers, and whether it has a box."""
+        from .labels import PT_MAX, PT_MIN, LabelStyle, default
+        d = default(kind)
+        try:
+            pt = int(self.q.value(f'labels/{kind}_pt', d.pt))
+        except (TypeError, ValueError):
+            pt = d.pt
+        return LabelStyle(min(max(pt, PT_MIN), PT_MAX), self._flag(f'labels/{kind}_box', d.box))
+
+    def set_label_style(self, kind: str, style) -> None:
+        self.q.setValue(f'labels/{kind}_pt', int(style.pt))
+        self.q.setValue(f'labels/{kind}_box', bool(style.box))
+
     @property
     def update_latest(self) -> tuple[str, str]:
         """The newest release it said, (tag, page), or empty strings."""

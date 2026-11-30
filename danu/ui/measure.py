@@ -39,6 +39,7 @@ from PySide6.QtWidgets import (
 
 from ..core.square import parse_ele
 from ..surface import along as A
+from . import labels
 from . import mercator as m
 from .contours import water_feature
 from .tools import FAST_PX
@@ -51,8 +52,7 @@ LINE = QColor(20, 20, 20)
 AGAIN_MS = 500                   # edits this long apart, and an ended line is measured again
 
 
-def metres(d: float) -> str:
-    return f'{d:,.0f} m' if d < 1000 else f'{d / 1000:,.2f} km'
+metres = labels.metres          # as the drawing distance writes it
 
 
 class MeasureTool(QObject):

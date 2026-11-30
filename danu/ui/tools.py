@@ -37,9 +37,10 @@ from ..core.square import Relation, Square, SquareName, Way, WorkingSet, flat_ta
 from ..surface import cliff, held
 from ..water import burn, coastfit, contradict, flatten, lassofit
 from ..water.overpass import flows
+from . import labels
 from . import mercator as m
 from .contours import ContourLayer, landform_kind, water_feature, water_tags
-from .mapview import MapView, update_around, visible_rect
+from .mapview import MapView, update_around, view_scale, visible_rect
 from .mapview import box as _bbox
 
 # what the landform tool draws (#191), in the order its menu lists them: the
@@ -534,6 +535,8 @@ class EditController(QObject):
         self.crossing: list = []
         # a fast draw: the button held and dragged
         self._stroke: list[tuple[float, float]] | None = None
+        # how the distance from the last node is written by the pointer: Preferences › Labels
+        self.distance_style = labels.default('distance')
         self._press_added = False            # the press put a node down that a dropped stroke should take back
         # the contour a redraw began on, whose crossings do not block: the
         # stretch being redrawn goes when the new one lands, so a line that
@@ -2330,6 +2333,22 @@ class EditController(QObject):
             return m.lonlat_to_scene(*self.pending[2])
         return None
 
+    def drawing_distance(self) -> tuple[str, tuple[float, float]] | None:
+        """Point by point, the ground from the last node to where the next
+        would go, written, and where that is - or None: not drawing, or a
+        fast draw's stroke under way. Measured as the scale bar is, at the
+        middle of the two: over a step, as true as the bar."""
+        if self.tool not in DRAWING or self._stroke is not None:
+            return None
+        anchor = self._anchor()
+        target = (self.snap[2], self.snap[3]) if self.snap else self.cursor
+        if anchor is None or target is None:
+            return None
+        from .scale import metres_per_scene_unit
+        _, lat = m.scene_to_lonlat((anchor[0] + target[0]) / 2, (anchor[1] + target[1]) / 2)
+        d = math.hypot(target[0] - anchor[0], target[1] - anchor[1]) * metres_per_scene_unit(lat)
+        return labels.metres(d), target
+
     def _update_crossing(self):
         a = self._anchor()
         if a is None or self.cursor is None:
@@ -3762,6 +3781,7 @@ class EditController(QObject):
 # what the overlay draws in pixels round its points - a halo, a handle, a
 # ring, a mark - reaches this far: its redraws are padded by it
 OVERLAY_PAD_PX = 24.0
+DISTANCE_AT_PX = (14.0, 14.0)      # the drawing distance's top left, from the pointer
 # more marks changed than this, and the whole is redrawn rather than each
 MARKS_ONE_BY_ONE = 400
 
@@ -3858,9 +3878,20 @@ class EditOverlay(QGraphicsItem):
                 pts.append(ctl.cursor)
             if ctl._stroke:
                 pts += list(ctl._stroke)
+            written = ctl.drawing_distance()
+            scale = view_scale(self)
+            if written is not None and scale:
+                out.append(self._distance_box(written, scale))
         if pts:
             out.append(_bbox(pts))
         return [r for r in out if r is not None]
+
+    def _distance_box(self, written, scale: float) -> QRectF:
+        """Where the drawing distance is written, in the scene: below and to
+        the right of the pointer, clear of its arrow."""
+        text, (x, y) = written
+        w, h = labels.text_size(text, self.ctl.distance_style)
+        return QRectF(x + DISTANCE_AT_PX[0] / scale, y + DISTANCE_AT_PX[1] / scale, w / scale, h / scale)
 
     def _painted(self) -> None:
         """What was painted, added to what may be on screen - a state it
@@ -4170,6 +4201,11 @@ class EditOverlay(QGraphicsItem):
             pen = QPen(colour, 1.5, Qt.PenStyle.DashLine); pen.setCosmetic(True)
             painter.setPen(pen)
             painter.drawLine(QPointF(*anchor), QPointF(*target))
+            written = ctl.drawing_distance()
+            if written is not None:
+                box = self._distance_box(written, scale)
+                labels.write(painter, painter.worldTransform().map(box.topLeft()), written[0],
+                             ctl.distance_style, colour)
         if ctl.snap is not None:
             pen = QPen(QColor(0, 120, 255), 2.0); pen.setCosmetic(True)
             painter.setPen(pen); painter.setBrush(Qt.BrushStyle.NoBrush)
