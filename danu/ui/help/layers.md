@@ -112,7 +112,7 @@ at the middle of the map: 1, 2 or 5 times a power of ten metres, about a
 hundred pixels long.
 
 **View › Grid** (**Ctrl+G**) draws lines the bar's length apart, so the grid
-follows the zoom - the bar then reads *grid 1 km*. They start from the
+follows the zoom. They start from the
 south-west corner of the square in the middle of the map, and are measured
 true at the square's middle latitude: across that square they are within a
 couple of percent, and further from it, nearer the poles, they drift - some

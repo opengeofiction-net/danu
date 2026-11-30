@@ -8,7 +8,12 @@ cause. Two arrive in quantity while tiles are fetched::
     qt.network.http2: stream 21 finished with error: "Remote host signaled shutdown"
 
 GOAWAY is how a server says a connection has had its fill of requests; Qt
-logs one per stream, and a session of panning brings dozens. Neither is ours
+logs one per stream, and a session of panning brings dozens. Qt 6.12 says it
+of the streams the server never began, and those tiles are sent again
+(``TileFetcher.resent``)::
+
+    qt.network.http2: stream 111 finished with error: "Server stopped accepting new streams before this stream was established"
+ Neither is ours
 to answer - the socket is read inside Qt, and the shutdown is the server's -
 and together they bury the messages that are ours, and GDAL's.
 
@@ -21,6 +26,11 @@ A third is the desktop portal's, once a run, under the AppImage (J5c)::
 The portal knows an application by the desktop file it was started from, and
 refuses a second name for the same connection; Danu works the same either
 way - the colour scheme is read from the portal all the same.
+
+And Qt's Wayland text input, from 6.12, as focus leaves a field while the
+compositor has none on it - a few a minute, of nothing typed going astray::
+
+    qt.qpa.wayland.textinput: virtual void QtWaylandClient::QWaylandTextInputv3::disableSurface(wl_surface*) Trying to disable 0x31434aa0 but 0x0 is focused
 
 Turning HTTP/2 off would end the GOAWAY reports by ending HTTP/2. Measured
 against tile.opengeofiction.net, 48 tiles at zoom 13: 0.92 s and 2.44 s over
@@ -55,8 +65,9 @@ NOISE = frozenset({
 # The wording is Qt's own, as it appeared in the review's terminal; a future
 # Qt saying it differently means one line through, not a line lost
 NOISY = {
-    'qt.network.http2': ('GOAWAY', 'signaled shutdown'),
+    'qt.network.http2': ('GOAWAY', 'signaled shutdown', 'stopped accepting new streams'),
     'qt.qpa.services': ('Could not register app ID',),
+    'qt.qpa.wayland.textinput': ('but 0x0 is focused',),
 }
 
 suppressed = 0

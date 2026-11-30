@@ -19,8 +19,12 @@ two pixels across, GDAL's proximity gives each cell its distance from the
 nearest of it, and the rings are that field's contours at each spacing - in
 scene units, so they are kept and drawn again as the map is panned, for the
 view and half a view round it, until a pan off that, a zoom or another
-selection traces them again. The cost is the cells: some 80 ms for a large
-window, whatever is ringed.
+selection traces them again. The cost is the cells: some 100 to 400 ms
+for a large window, whatever is ringed - so traced on a thread of its own,
+the rings last traced drawn until the new ones come. Being in scene units,
+those are where they were: only the zoom's detail is wanting, for a moment.
+On the window's thread, every zoom, click and edit with rings on stopped the
+map for that long.
 
 Two ways that were not: uniting strokes with ``QPainterPath.simplified`` is
 worse than quadratic - one ring round a way of 3,000 vertices took 5 s, and
@@ -36,12 +40,13 @@ distance is written above the ring's highest point in the view.
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 import numpy as np
-from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen, QPolygonF
-from PySide6.QtWidgets import QGraphicsItem
+from PySide6.QtWidgets import QGraphicsItem, QGraphicsObject
 
 from ..core import geometry
 from . import mercator as m
@@ -197,11 +202,19 @@ def trace(lines: list[np.ndarray], points: np.ndarray, radii: list[float], regio
     return out
 
 
-class RingsItem(QGraphicsItem):
+_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix='rings')
+
+
+class RingsItem(QGraphicsObject):
     """The rings round ``sources``, ``step`` scene units apart."""
+
+    _arrived = Signal(object)      # (which set_rings, scale, area, rings), from the worker
 
     def __init__(self):
         super().__init__()
+        self._gen = 0                  # counts set_rings: a trace for an earlier one is dropped
+        self._asked: tuple | None = None       # (scale, area) on its way
+        self._arrived.connect(self._take)
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemUsesExtendedStyleOption)
         self.setZValue(104)            # over the contours, under the refused version and the squares
         self.sources = Sources()
@@ -220,6 +233,8 @@ class RingsItem(QGraphicsItem):
         self._points = np.asarray(sources.points, dtype=float).reshape(-1, 2)
         self._thin = {}
         self._traced = None
+        self._gen += 1
+        self._asked = None
         box = sources.bounds()
         pad = (COUNT + 1) * step       # the outermost ring, and room above it for its label
         self._rect = box.adjusted(-pad, -pad, pad, pad) if box is not None and step > 0 else QRectF()
@@ -245,13 +260,25 @@ class RingsItem(QGraphicsItem):
                                 for line in self._lines]}
         return self._thin[key]
 
+    @property
+    def settled(self) -> bool:
+        """No trace on its way."""
+        return self._asked is None
+
     def traced(self, scale: float, area: QRectF) -> list[tuple[int, QPolygonF, np.ndarray]]:
         """The rings over a scene ``area`` at a view ``scale``, as (which,
-        polyline in scene units, its points as an array)."""
+        polyline in scene units, its points as an array) - here and now."""
+        return self._trace_job(scale, area)()
+
+    def _trace_job(self, scale: float, area: QRectF):
+        """What ``traced`` does, as a function of nothing: what it reads of
+        the item is read here, so the function can run on the worker while
+        the item changes."""
+        empty = lambda: []             # noqa: E731
         reach = COUNT * self.step                    # only what can ring into the area
         region = area.adjusted(-reach, -reach, reach, reach).intersected(self.boundingRect())
         if region.isEmpty():
-            return []
+            return empty
         cell = CELL_PX / scale
         cells = region.width() * region.height() / cell ** 2
         if cells > MAX_CELLS:
@@ -264,9 +291,45 @@ class RingsItem(QGraphicsItem):
         if len(pts):
             pts = pts[(pts[:, 0] >= x0) & (pts[:, 0] <= x1) & (pts[:, 1] >= y0) & (pts[:, 1] <= y1)]
         if not lines and not len(pts):
-            return []
-        rings = trace(lines, pts, [k * self.step for k in range(1, COUNT + 1)], region, cell)
-        return [(k, QPolygonF([QPointF(x, y) for x, y in line]), np.asarray(line)) for k, line in rings]
+            return empty
+        radii, tol = [k * self.step for k in range(1, COUNT + 1)], THIN_PX / scale
+
+        def job():
+            out = []
+            for k, line in trace(lines, pts, radii, region, cell):
+                # a field's contour has a point every cell or so; thinned
+                # to half a pixel, it draws in a fraction of the time
+                a = np.asarray(line, dtype=float)
+                a = a[geometry.simplify_mask(a, tol)] if len(a) > 2 else a
+                out.append((k, QPolygonF([QPointF(x, y) for x, y in a.tolist()]), a))
+            return out
+        return job
+
+    def _ask(self, key: float, scale: float, area: QRectF) -> None:
+        """Trace the rings for ``area`` on the worker, and come back."""
+        self._asked = (key, area)
+        job, gen = self._trace_job(scale, area), self._gen
+        arrived = self._arrived
+
+        def run():
+            try:
+                rings = job()
+            except Exception:          # noqa: BLE001 - a ring not drawn, not a crash on a thread
+                rings = []
+            try:
+                arrived.emit((gen, key, area, rings))
+            except RuntimeError:       # the window went first
+                pass
+        _worker.submit(run)
+
+    def _take(self, got) -> None:
+        gen, key, area, rings = got
+        if gen != self._gen:
+            return                     # for what was selected before
+        if self._asked is not None and self._asked[0] == key and self._asked[1] == area:
+            self._asked = None
+        self._traced = (key, area, rings)
+        self.update()
 
     def paint(self, painter: QPainter, option, widget=None):
         if not self.shown:
@@ -281,11 +344,14 @@ class RingsItem(QGraphicsItem):
         key = round(scale, 12)
         cached = self._traced
         if cached is None or cached[0] != key or not cached[1].contains(rect):
-            # the view and half of it round about
-            view = t.inverted()[0].mapRect(QRectF(widget.rect())) if widget is not None else rect
-            area = view.adjusted(-view.width() / 2, -view.height() / 2, view.width() / 2, view.height() / 2)
-            area = area.united(rect)
-            self._traced = cached = (key, area, self.traced(scale, area))
+            asked = self._asked
+            if asked is None or asked[0] != key or not asked[1].contains(rect):
+                # the view and half of it round about
+                view = t.inverted()[0].mapRect(QRectF(widget.rect())) if widget is not None else rect
+                area = view.adjusted(-view.width() / 2, -view.height() / 2, view.width() / 2, view.height() / 2)
+                self._ask(key, scale, area.united(rect))
+            if cached is None:
+                return                 # nothing yet: the first trace is on its way
         pen = QPen(INK, BAND_PX)
         pen.setCosmetic(True)
         painter.save()

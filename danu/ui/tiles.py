@@ -78,6 +78,13 @@ class TileFetcher(QObject):
         # dropped connection - is asked for again, but not on the next repaint:
         # a link that is down would be hammered at frame rate
         self.retry_at: dict[Key, float] = {}
+        # but the first such failure is sent again at once. A server closing
+        # an HTTP/2 connection - an idle one, as the map is panned again -
+        # refuses the streams already sent on it, which it never began: Qt
+        # 6.12 reports a score at a time, "Server stopped accepting new
+        # streams before this stream was established", and those tiles stayed
+        # blank for the half minute
+        self.resent: set[Key] = set()
         self.retry_after = RETRY_AFTER_S
 
     # ----------------------------------------------------------- lookup
@@ -135,6 +142,14 @@ class TileFetcher(QObject):
                 if err in PERMANENT:
                     self.failed.add(key)
                     self.retry_at.pop(key, None)
+                elif key not in self.resent:
+                    self.resent.add(key)
+                    again = self._send(reply.request())
+                    if again is None:
+                        self.retry_at[key] = time.monotonic() + self.retry_after
+                    else:
+                        self._inflight[key] = again
+                        again.finished.connect(lambda key=key, again=again: self._finished(key, again))
                 else:
                     self.retry_at[key] = time.monotonic() + self.retry_after
                 return
@@ -145,6 +160,7 @@ class TileFetcher(QObject):
                 self.failed.add(key)
                 return
             self.retry_at.pop(key, None)
+            self.resent.discard(key)
             self.put(*key, pm)
         finally:
             reply.deleteLater()

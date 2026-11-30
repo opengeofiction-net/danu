@@ -79,7 +79,7 @@ def test_the_grid_is_off_until_asked_for(view):
     v, grid, bar = view
     v.set_zoom(12)
     v.center_on_lonlat(126.4, -23.6)
-    assert not grid.isVisible() and not bar.text.startswith('grid')
+    assert not grid.isVisible()
 
 
 def test_the_grid_is_laid_from_the_squares_corner_at_the_bars_length(view):
@@ -91,7 +91,7 @@ def test_the_grid_is_laid_from_the_squares_corner_at_the_bars_length(view):
     v.center_on_lonlat(126.4, -23.6)
     grid.set_wanted(True)
     bar.follow()
-    assert grid.isVisible() and bar.text == f'grid {scale.label(bar.metres)}'
+    assert grid.isVisible() and bar.text == scale.label(bar.metres)
     assert grid.spacing_m == bar.metres
     corner = m.lonlat_to_scene(126, -24)
     xs, ys = grid.lines(QRectF(corner[0] - 10, corner[1] - 5e5, 5e5, 5e5 + 10))
@@ -134,10 +134,10 @@ def test_zoomed_out_the_grid_goes_and_the_bar_says_why(view):
     v.set_zoom(12)
     assert grid.isVisible()
     v.set_zoom(7)
-    assert not grid.isVisible() and not bar.text.startswith('grid')
+    assert not grid.isVisible()
     assert 'grid' in bar.toolTip()
     v.set_zoom(12)
-    assert grid.isVisible() and bar.text.startswith('grid')
+    assert grid.isVisible()
 
 
 def test_narrowed_past_the_limit_at_one_zoom_the_grid_comes_back(view, qtbot):
@@ -150,19 +150,19 @@ def test_narrowed_past_the_limit_at_one_zoom_the_grid_comes_back(view, qtbot):
     v.resize(1400, 600)
     qtbot.waitUntil(lambda: bar.wide(), timeout=2000)
     bar.follow()
-    assert not grid.isVisible() and not bar.text.startswith('grid')
+    assert not grid.isVisible()
     length, origin = bar.metres, grid.origin
     v.resize(600, 600)
     qtbot.waitUntil(lambda: not bar.wide(), timeout=2000)
     v.center_on_lonlat(126.5, -23.5)
     bar.follow()
     assert (bar.metres, grid.origin) == (length, origin), 'the test is of visibility alone'
-    assert grid.isVisible() and bar.text.startswith('grid') and 'south-west' in bar.toolTip()
+    assert grid.isVisible() and 'south-west' in bar.toolTip()
     v.resize(1400, 600)
     qtbot.waitUntil(lambda: bar.wide(), timeout=2000)
     v.center_on_lonlat(126.5, -23.5)
     bar.follow()
-    assert not grid.isVisible() and not bar.text.startswith('grid') and 'grid' in bar.toolTip()
+    assert not grid.isVisible() and 'grid' in bar.toolTip()
 
 
 def test_a_grid_too_fine_to_draw_is_not_drawn(view):
@@ -182,8 +182,8 @@ def test_view_grid_in_the_window_and_on_its_key(window, qtbot):
     assert DEFAULT_KEYS['view.grid'] == 'Ctrl+G' and a.shortcut().toString() == 'Ctrl+G'
     window.map.center_on_lonlat(125.5, -23.5)
     a.trigger()
-    assert window.km_grid.isVisible() and window.scale_bar.text.startswith('grid')
+    assert window.km_grid.isVisible()
     a.trigger()
-    assert not window.km_grid.isVisible() and not window.scale_bar.text.startswith('grid')
+    assert not window.km_grid.isVisible()
     assert math.isclose(window.scale_bar.metres, scale.nice_metres(
         scale.metres_per_scene_unit(window.map.center_lonlat()[1]) / window.map.transform().m11()))

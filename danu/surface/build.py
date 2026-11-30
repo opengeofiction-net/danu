@@ -1158,6 +1158,20 @@ def rasterise(gpkg: Path, grid: Grid, work: Path) -> Path:
     # identical cell for cell. On disk rather than in memory, since the server
     # builds whole zones.
     raw = work / 'cont-raw.tif'
+    # quietly: a level of 37.5 m goes into the Int16 metres as 38, rounded
+    # as it always was, and GDAL from 3.12 says so on the terminal - once a
+    # build, of a lake's or a spot height's half metre. A failure still raises
+    with gdal.quiet_errors():
+        _burn(layers, raw, gpkg, grid, work)
+    try:
+        gdal.Translate(str(out), str(raw), creationOptions=CREATE)
+    finally:
+        raw.unlink(missing_ok=True)
+    return out
+
+
+def _burn(layers: list[str], raw: Path, gpkg: Path, grid: Grid, work: Path) -> None:
+    """``rasterise``'s burns, each layer over the last, into ``raw``."""
     for i, name in enumerate(layers):
         if i == 0:
             ds = gdal.Rasterize(str(raw), str(gpkg), options=gdal.RasterizeOptions(
@@ -1185,11 +1199,6 @@ def rasterise(gpkg: Path, grid: Grid, work: Path) -> Path:
             allTouched=False, layers=[name], **by))
         into.FlushCache()
         into = None
-    try:
-        gdal.Translate(str(out), str(raw), creationOptions=CREATE)
-    finally:
-        raw.unlink(missing_ok=True)
-    return out
 
 
 def rasterise_held(gpkg: Path, grid: Grid, work: Path) -> Path | None:

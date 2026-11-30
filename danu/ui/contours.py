@@ -269,15 +269,23 @@ class _Piece:
 
     def fill(self, view: QRectF) -> QPainterPath:
         """What of a water fill to draw in ``view``: the whole path, or for
-        one of more than BIG_FILL points, the path cut to the view - kept
-        until the view moves. Roantra's sea, r470432, is 113,963 points and
-        its rectangle every view's: drawn whole it was 6 ms of every paint,
-        of the whole view or of a node's few pixels."""
+        one of more than BIG_FILL points, the path cut to the view. Roantra's
+        sea, r470432, is 113,963 points and its rectangle every view's: drawn
+        whole it was 6 ms of every paint, of the whole view or of a node's few
+        pixels.
+
+        Cut to half a view more than the view each way, and that kept while
+        the view stays inside it at about its size: cut to the view alone, a
+        pan cut it again at every step, which was 46 ms of each step on
+        roantra at z14 - its sea and the lagoon beside it."""
         if self.rings is None:
             return self.path
-        key = (view.left(), view.top(), view.right(), view.bottom())
-        if self.cut[0] != key:
-            self.cut = (key, _cut_rings(self.rings, *key))
+        held = self.cut[0]
+        if (held is None or not held.contains(view)
+                or held.width() > CUT_KEPT * view.width() or held.height() > CUT_KEPT * view.height()):
+            w, h = view.width() / 2, view.height() / 2
+            held = view.adjusted(-w, -h, w, h)
+            self.cut = (held, _cut_rings(self.rings, held.left(), held.top(), held.right(), held.bottom()))
         return self.cut[1]
 
     def drawn(self, rect: QRectF, scale: float) -> list:
@@ -357,6 +365,7 @@ class _Counted(dict):
 
 
 BIG_FILL = 4000
+CUT_KEPT = 4.5      # a cut, twice its view across, is kept a zoom step in and not two
 
 
 def _cut_ring(pts: np.ndarray, x0: float, y0: float, x1: float, y1: float) -> np.ndarray:
@@ -663,11 +672,14 @@ class ContourLayer(QGraphicsItem):
         # picked before them: a spot height is a few pixels across and sits on
         # ground a contour runs through, so a click that could mean either
         # means the small thing
-        self.spots: dict[tuple[SquareName, int], Spot] = {}
+        self.spots: dict[tuple[SquareName, int], Spot] = _Counted()
         # a peak, a saddle or a sinkhole with no ``ele`` (#191): the main map
         # has them by the thousand. Drawn hollow and picked, to be given one;
         # kept apart, so nothing that reads a spot height's level meets one
-        self.bare_spots: dict[tuple[SquareName, int], Spot] = {}
+        self.bare_spots: dict[tuple[SquareName, int], Spot] = _Counted()
+        # each one's place as arrays, by which a paint culls them: walking
+        # roantra's 40,000 spot heights in Python was 20 ms of every paint
+        self._spot_xy: dict[str, tuple] = {}
         # the water, drawn under everything. Here and not only in
         # set_working_set because _paint_water reads it, and a layer can be
         # painted before it is given a set
@@ -738,8 +750,8 @@ class ContourLayer(QGraphicsItem):
         # which is bounded and small - and the font being in the key is what
         # makes not clearing safe, since there is otherwise no eviction.
         self.paths, self.labels, self.index_levels = {}, [], set()
-        self._geoms, self._pieces, self.spots, self.water = {}, _Counted(), {}, _Counted()
-        self.bare_spots = {}
+        self._geoms, self._pieces, self.spots, self.water = {}, _Counted(), _Counted(), _Counted()
+        self.bare_spots = _Counted()
         self.fills, self.coasts, self.marked = _Counted(), {}, {}
         self.water_fills, self._rel_members = _Counted(), {}
         self._water_refs: dict[tuple[SquareName, int], int] = {}
@@ -2169,6 +2181,24 @@ class ContourLayer(QGraphicsItem):
             painter.restore()
             self.drawn_lake_levels += 1
 
+    def _spots_in(self, which: str, rect: QRectF) -> list:
+        """The spot heights (``which`` is 'spots' or 'bare_spots') within
+        ``rect``, edges included, in the dict's order."""
+        spots = getattr(self, which)
+        held = self._spot_xy.get(which)
+        # by the dict as well as its count: set_working_set makes a new one,
+        # whose count starts again
+        if held is None or held[0] is not spots or held[1] != spots.gen:
+            listed = list(spots.values())
+            xy = np.array([(s.x, s.y) for s in listed], dtype=float).reshape(-1, 2)
+            held = self._spot_xy[which] = (spots, spots.gen, listed, xy)
+        _, _, listed, xy = held
+        if not len(listed):
+            return []
+        on = np.flatnonzero((xy[:, 0] >= rect.left()) & (xy[:, 0] <= rect.right())
+                            & (xy[:, 1] >= rect.top()) & (xy[:, 1] <= rect.bottom()))
+        return [listed[i] for i in on]
+
     def _paint_spots(self, painter: QPainter, rect: QRectF, scale: float, zoom: float,
                      view: QRectF | None = None):
         """The spot heights: a ring in the elevation's own colour, and the
@@ -2199,7 +2229,10 @@ class ContourLayer(QGraphicsItem):
         # and drew a second label over the first
         view = rect if view is None else view
         x0, y0, x1, y1 = rect.left(), rect.top(), rect.right(), rect.bottom()
-        for spot in self.spots.values():
+        # those that can be drawn or labelled: in the part, or for a water
+        # level, in the view its label place is settled over - in their order
+        either = rect.united(view)
+        for spot in self._spots_in('spots', either):
             inside = x0 <= spot.x <= x1 and y0 <= spot.y <= y1
             if spot.on_water:
                 if not (inside if zoom >= ZOOM_WATER_LABELS or zoom < ZOOM_LABELS
@@ -2241,7 +2274,7 @@ class ContourLayer(QGraphicsItem):
             painter.restore()
             self.drawn_spots += 1
         # hollow: what it is, and no level yet (#191)
-        for spot in self.bare_spots.values():
+        for spot in self._spots_in('bare_spots', rect):
             if not (x0 <= spot.x <= x1 and y0 <= spot.y <= y1):
                 continue
             painter.save()

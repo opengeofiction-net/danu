@@ -83,11 +83,25 @@ def test_a_ring_round_the_whole_view_fills_all_of_it():
     assert same(drawn(piece.fill(VIEW)), drawn(whole(big)))
 
 
-def test_the_cut_is_kept_until_the_view_moves():
+def test_the_cut_is_kept_while_the_view_pans_inside_it():
     piece = piece_of(RINGS)
     first = piece.fill(VIEW)
     assert piece.fill(QRectF(VIEW)) is first
-    assert piece.fill(VIEW.translated(10, 0)) is not first
+    assert piece.fill(VIEW.translated(100, -100)) is first, 'half a view each way is cut'
+    assert piece.fill(VIEW.translated(200, 0)) is not first, 'past the margin'
+
+
+def test_the_cut_is_made_again_for_a_view_zoomed_well_in():
+    piece = piece_of(RINGS)
+    first = piece.fill(VIEW)
+    assert piece.fill(QRectF(80, 80, 158, 158)) is first, 'a zoom in a step'
+    assert piece.fill(QRectF(80, 80, 79, 79)) is not first, 'not drawing a margin of many views'
+
+
+def test_a_pan_keeps_the_view_as_drawn_whole():
+    piece = piece_of(RINGS)
+    piece.fill(VIEW.translated(-120, 90))              # cut for a view off to one side
+    assert same(drawn(piece.fill(VIEW)), drawn(whole(RINGS)))
 
 
 def test_a_small_fill_is_drawn_whole():

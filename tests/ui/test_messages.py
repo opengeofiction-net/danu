@@ -16,6 +16,11 @@ from danu.ui import messages
     ('qt.network.http2', 'stream 21 error: "Received GOAWAY"', True),
     ('qt.network.http2', 'stream 21 finished with error: "Remote host signaled shutdown"', True),
     ('qt.network.http2', 'something nobody has seen before', False),   # the category is not blanket
+    ('qt.network.http2', 'stream 111 finished with error: "Server stopped accepting new streams before this '
+                         'stream was established"', True),
+    ('qt.qpa.wayland.textinput', 'virtual void QtWaylandClient::QWaylandTextInputv3::disableSurface(wl_surface*) '
+                                 'Trying to disable 0x31434aa0 but 0x0 is focused', True),
+    ('qt.qpa.wayland.textinput', 'something else about typing', False),
     ('qt.network.ssl', 'certificate verify failed', False),            # a real network fault stays
     ('', 'QPainter::begin: Paint device returned engine == 0', False),
     # the socket rule is that message and no other: anything carrying it along

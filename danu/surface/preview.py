@@ -712,8 +712,10 @@ class Contours:
                     gdal.RasterizeLayer(out, [1], layer, burn_values=[0],
                                         options=['BURN_VALUE_FROM=Z', 'ALL_TOUCHED=FALSE'])
                 else:
-                    gdal.RasterizeLayer(out, [1], layer,
-                                        options=['ATTRIBUTE=ele', 'ALL_TOUCHED=FALSE'])
+                    # quietly, as the build: a half metre rounded into Int16
+                    with gdal.quiet_errors():
+                        gdal.RasterizeLayer(out, [1], layer,
+                                            options=['ATTRIBUTE=ele', 'ALL_TOUCHED=FALSE'])
             finally:
                 layer.SetSpatialFilter(None)
         return band.ReadAsArray()

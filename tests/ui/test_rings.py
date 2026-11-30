@@ -102,6 +102,14 @@ def test_the_spacing_is_the_bars_length_where_the_ringed_thing_is():
 
 
 # ------------------------------------------------------------- the window
+def traced_and_grabbed(w, qtbot):
+    """The view, once the rings a paint asks for have come back from the
+    worker and been drawn."""
+    w.map.viewport().repaint()
+    qtbot.waitUntil(lambda: w.rings.settled and w.rings._traced is not None, timeout=5000)
+    return w.map.viewport().grab().toImage()
+
+
 @pytest.fixture
 def ringing(window):
     window.edit_actions['view.rings'].setChecked(True)
@@ -134,7 +142,7 @@ def test_a_spot_height_selected_is_ringed_at_the_bars_length_and_drawn(ringing, 
     qtbot.waitUntil(lambda: w.rings.shown, timeout=2000)
     assert w.rings.metres == w.scale_bar.metres and len(w.rings.sources.points) == 1
     # on screen: the first ring the bar's length in pixels from the peak, in every direction
-    img = w.map.viewport().grab().toImage()
+    img = traced_and_grabbed(w, qtbot)
     c = w.map.mapFromScene(QPointF(*w.rings.sources.points[0]))
     px = w.scale_bar.px
 
@@ -200,3 +208,60 @@ def test_without_gdal_the_rings_say_why(ringing, monkeypatch):
     spot(ringing)
     ringing.update_rings()
     assert not ringing.rings.shown and 'GDAL' in ringing.statusBar().currentMessage()
+
+
+def test_the_rings_are_traced_off_the_windows_thread(ringing, qtbot, monkeypatch):
+    """A paint asks for the rings and returns: the trace is the worker's,
+    and the map moves meanwhile."""
+    import threading
+    w = ringing
+    w.map.center_on_lonlat(126.5, -23.55)
+    go, where = threading.Event(), []
+    real = R.trace
+
+    def held(*a, **k):
+        where.append(threading.current_thread())
+        go.wait(5)
+        return real(*a, **k)
+    monkeypatch.setattr(R, 'trace', held)
+    spot(w)
+    qtbot.waitUntil(lambda: w.rings.shown, timeout=2000)
+    w.map.viewport().repaint()
+    qtbot.waitUntil(lambda: bool(where), timeout=2000)
+    assert where[0] is not threading.main_thread()
+    assert not w.rings.settled, 'still on its way, and the paint did not wait for it'
+    go.set()
+    qtbot.waitUntil(lambda: w.rings.settled and w.rings._traced is not None, timeout=5000)
+    assert w.rings._traced[2], 'and drawn when it came'
+
+
+def test_a_trace_for_what_was_selected_before_is_dropped(ringing, qtbot, monkeypatch):
+    import threading
+    w = ringing
+    w.map.center_on_lonlat(126.5, -23.55)
+    go = threading.Event()
+    real = R.trace
+    monkeypatch.setattr(R, 'trace', lambda *a, **k: (go.wait(5), real(*a, **k))[1])
+    sq, nid = spot(w)
+    qtbot.waitUntil(lambda: w.rings.shown, timeout=2000)
+    w.map.viewport().repaint()
+    qtbot.waitUntil(lambda: not w.rings.settled, timeout=2000)
+    w.editor.selection = None
+    qtbot.waitUntil(lambda: not w.rings.shown, timeout=2000)
+    go.set()
+    time.sleep(0.3)
+    qtbot.wait(100)
+    assert w.rings._traced is None, 'the old selection\'s rings were not taken'
+
+
+def test_a_traced_ring_is_thinned_to_half_a_pixel(ringing, qtbot):
+    w = ringing
+    w.map.center_on_lonlat(126.5, -23.55)
+    spot(w)
+    qtbot.waitUntil(lambda: w.rings.shown, timeout=2000)
+    traced_and_grabbed(w, qtbot)
+    scale, _area, rings = w.rings._traced
+    px = w.scale_bar.px
+    for k, _poly, pts in rings:
+        # a circle k bar-lengths round, thinned to half a pixel: a few dozen points, not a point a cell
+        assert len(pts) < 2 * math.pi * k * px / R.CELL_PX / 2, (k, len(pts))
