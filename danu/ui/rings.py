@@ -45,10 +45,11 @@ from dataclasses import dataclass, field
 
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen, QPolygonF
+from PySide6.QtGui import QColor, QFontMetricsF, QImage, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import QGraphicsItem, QGraphicsObject
 
 from ..core import geometry
+from . import labels as labels_style
 from . import mercator as m
 from .mapview import visible_rect
 from .scale import label, metres_per_scene_unit
@@ -215,6 +216,7 @@ class RingsItem(QGraphicsObject):
         self._gen = 0                  # counts set_rings: a trace for an earlier one is dropped
         self._asked: tuple | None = None       # (scale, area) on its way
         self._arrived.connect(self._take)
+        self.label_style = labels_style.default('rings')      # Preferences › Labels
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemUsesExtendedStyleOption)
         self.setZValue(104)            # over the contours, under the refused version and the squares
         self.sources = Sources()
@@ -369,11 +371,15 @@ class RingsItem(QGraphicsObject):
         if widget is None:
             return
         view = t.inverted()[0].mapRect(QRectF(widget.rect()))
-        inset = view.adjusted(40 / scale, 30 / scale, -40 / scale, -10 / scale)
+        style = self.label_style
+        font = style.font()
+        fm = QFontMetricsF(font)
+        tall = fm.height()
+        # in from the edges by half the widest label and its height, so none is cut off
+        side = fm.horizontalAdvance(label(COUNT * self.metres)) / 2 + 8
+        inset = view.adjusted(side / scale, (tall + 14) / scale, -side / scale, -10 / scale)
         painter.save()
         painter.resetTransform()
-        font = QFont()
-        font.setPointSize(8)
         painter.setFont(font)
         painter.setPen(INK)
         for k in range(1, COUNT + 1):
@@ -389,6 +395,11 @@ class RingsItem(QGraphicsObject):
                         best = top
             if best is not None:
                 at = t.map(QPointF(float(best[0]), float(best[1])))
-                painter.drawText(QRectF(at.x() - 40, at.y() - 16, 80, 14), Qt.AlignmentFlag.AlignCenter,
-                                 label(k * self.metres))
+                text = label(k * self.metres)
+                wide = fm.horizontalAdvance(text)
+                # above the ring's highest point, centred on it
+                box = QRectF(at.x() - wide / 2, at.y() - 2 - tall, wide, tall)
+                if style.box:
+                    labels_style.box_behind(painter, box)
+                painter.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
         painter.restore()

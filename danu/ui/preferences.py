@@ -2,14 +2,16 @@
 in the file - the elevation steps, a key for each
 action, and the servers Danu talks to.
 
-Three tabs. **General**: the small and big steps, which the Elevation panel
+Four tabs. **General**: the small and big steps, which the Elevation panel
 also sets, where File › Import
 puts a zone's squares; the theme, the start page shown at every start, and -
 run from an AppImage - Danu in the applications menu (J5c). **Keys**: every
 rebindable action, by where it is in the menus, its key edited in place; a
 key two actions share, or one Open, Quit or Rebuild has, is refused on OK and
-said under the table. **Servers**: the addresses, each empty for its default,
-and the port the surface is served to JOSM on.
+said under the table. **Labels**: for the contours' elevations, the rings'
+distances and the distance while drawing, a size in points and whether a box
+goes behind the text (#207). **Servers**: the addresses, each empty for its
+default, and the port the surface is served to JOSM on.
 
 The dialog writes the settings and nothing else; the window puts them to use
 (``MainWindow.apply_settings``). The applications menu is not a setting but a
@@ -30,6 +32,7 @@ from PySide6.QtWidgets import (
     QDialogButtonBox,
     QDoubleSpinBox,
     QFormLayout,
+    QHBoxLayout,
     QHeaderView,
     QKeySequenceEdit,
     QLabel,
@@ -44,6 +47,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import desktop, update
+from . import labels as label_styles
 from .settings import DEFAULT_KEYS, REBUILD_KEY, URLS, Settings, default_url
 from .theme import THEMES
 from .widgets import unit
@@ -140,6 +144,26 @@ class PreferencesDialog(QDialog):
         box.addWidget(defaults, 0, Qt.AlignmentFlag.AlignLeft)
         tabs.addTab(keys, 'Keys')
 
+        written = QWidget()
+        form = QFormLayout(written)
+        self.label_rows: dict[str, tuple[QSpinBox, QCheckBox]] = {}
+        for kind, (_default, name) in label_styles.KINDS.items():
+            style = settings.label_style(kind)
+            pt = QSpinBox()
+            pt.setRange(label_styles.PT_MIN, label_styles.PT_MAX)
+            pt.setSuffix(' pt')
+            pt.setValue(style.pt)
+            box = QCheckBox('Background')
+            box.setChecked(style.box)
+            box.setToolTip('A pale box behind the text, for a label over busy tiles or a dark surface')
+            row = QHBoxLayout()
+            row.addWidget(pt)
+            row.addWidget(box)
+            row.addStretch(1)
+            form.addRow(name, row)
+            self.label_rows[kind] = (pt, box)
+        tabs.addTab(written, 'Labels')
+
         servers = QWidget()
         form = QFormLayout(servers)
         self.urls: dict[str, QLineEdit] = {}
@@ -206,4 +230,6 @@ class PreferencesDialog(QDialog):
         for key, edit in self.urls.items():
             s.set_url(key, edit.text())
         s.wms_port = self.wms_port.value()
+        for kind, (pt, box) in self.label_rows.items():
+            s.set_label_style(kind, label_styles.LabelStyle(pt.value(), box.isChecked()))
         super().accept()
