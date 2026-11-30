@@ -1,3 +1,30 @@
+danu (1.6.1-1) unstable; urgency=medium
+
+  * A scale bar at the bottom left of the map, and View > Grid (Ctrl+G):
+    lines the bar's length apart from the south-west corner of the square
+    in the middle of the map (#390).
+  * While drawing, the status line says how far the cursor is from the
+    contours a rung down and a rung up, and the slope that makes; in slope
+    mode the legend reads as contour spacing, 5 deg 114 m (#391).
+  * View > Rings round selection (Ctrl+Shift+G): five rings the grid's
+    spacing apart round a selected spot height, way or picked nodes,
+    traced from a distance field off the window's thread (#392, #394).
+  * Drawing point by point, the distance from the last node is written by
+    the pointer; File > Preferences > Labels sets the size of contour, ring
+    and drawing-distance labels and a box behind each (#395).
+  * Panning is faster: a big water fill is cut to a margin round the view,
+    not again at every step, and spot heights are culled by array (#394).
+  * Tiles refused as an HTTP/2 connection closes are asked for again at
+    once rather than after 30 s; Qt 6.12's HTTP/2 and Wayland text-input
+    chatter and GDAL 3.12's Int16 rounding warning are quietened (#394).
+  * A revert updates the clean squares beside it, and the status line says
+    while the squares are fetched and replaced (#386).
+  * A square newer on the server than the copy here is marked with a down
+    arrow, checked when a set opens, after an import and every 30 minutes
+    (#387).
+
+ -- Lee Kindness <wangi@opengeofiction.net>  Mon, 30 Nov 2026 21:25:39 +0000
+
 danu (1.6.0-1) unstable; urgency=medium
 
   * Terrain features (#191). Saddles are read as passes from the contours
