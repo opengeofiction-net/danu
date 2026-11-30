@@ -42,7 +42,7 @@ from ..surface import along, shade
 from ..surface import difference as surface_difference
 from ..water import coast, flatten, landforms, overpass, peaks
 from ..water.gone import gone
-from . import about, config, crash, desktop, icons, josm, oauth, pending, session, theme, update, wms
+from . import about, config, crash, desktop, icons, josm, oauth, pending, scale, session, theme, update, wms
 from . import autosave as autosave_ui
 from . import help as help_ui
 from . import mercator as m
@@ -679,7 +679,27 @@ class MainWindow(QMainWindow):
         where, and the zoom."""
         lon, lat = self._last_cursor
         reading = self._surface_reading(lon, lat)
-        self._status.setText(f'{self.elevation.model.tag:>5} m   {reading}{lat:9.5f}  {lon:10.5f}   z{self.map.zoom}')
+        spacing = self._spacing(lon, lat)
+        self._status.setText(f'{self.elevation.model.tag:>5} m   {spacing + "   " if spacing else ""}'
+                             f'{reading}{lat:9.5f}  {lon:10.5f}   z{self.map.zoom}')
+
+    def _spacing(self, lon: float, lat: float) -> str:
+        """Drawing a contour (#207): how far the cursor is from the nearest
+        contour a rung down and a rung up the ladder, and the slope each
+        makes - read off the contours, so a blank square with only its
+        neighbours' says it too, and no surface is needed."""
+        if self.editor.tool != 'draw' or self.working_set is None:
+            return ''
+        ladder, active = self.elevation.ladder, self.elevation.value
+        x, y = m.lonlat_to_scene(lon, lat)
+        per = scale.metres_per_scene_unit(lat)
+        parts = []
+        for arrow, level in (('↓', ladder.below(active)), ('↑', ladder.above(active))):
+            if level is None:
+                continue
+            d = self.contours.nearest_at_level(x, y, level, scale.SPACING_MAX_M / per)
+            parts.append(scale.spacing_part(arrow, level, None if d is None else d * per, abs(active - level)))
+        return ' · '.join(parts)
 
     def _surface_reading(self, lon: float, lat: float) -> str:
         """The surface on screen under a point: its elevation, or its slope
@@ -1268,6 +1288,8 @@ class MainWindow(QMainWindow):
         for key, a in self.edit_actions.items():
             if key.startswith('tool.'):
                 a.setChecked(key == f'tool.{name}')
+        if hasattr(self, '_status'):             # not while the menus are first made
+            self._refresh_status()               # the draw tool's spacing, or none
 
     def _opacity_wheel(self, down: bool):
         """Alt and the wheel: the surface's opacity, five points a notch."""

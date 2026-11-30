@@ -31,6 +31,7 @@ from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
 from PySide6.QtWidgets import QGraphicsItem, QWidget
 
+from ..core.ladder import format_ele
 from ..core.profile import M_PER_DEG
 from . import mercator as m
 from .mapview import visible_rect
@@ -62,6 +63,31 @@ def nice_metres(metres_per_px: float, target_px: float = TARGET_PX) -> int:
 
 def label(metres: int) -> str:
     return f'{metres:,} m' if metres < 1000 else f'{metres / 1000:,g} km'
+
+
+# ------------------------------------------------- contour spacing (#207, 2)
+SPACING_MAX_M = 5000       # a contour further than this from the cursor is not looked for
+
+
+def slope_degrees(rise: float, run: float) -> float:
+    return math.degrees(math.atan2(rise, run))
+
+
+def apart_m(step: float, degrees: float) -> float:
+    """How far apart contours ``step`` metres apart in height lie on ground
+    of this slope."""
+    return step / math.tan(math.radians(degrees))
+
+
+def spacing_part(arrow: str, level: float, metres: float | None, step: float) -> str:
+    """'↓ 430 m: 62 m (9.2°)' - a rung of the ladder, how far the nearest
+    contour at it is, and the slope that makes at ``step`` metres between."""
+    head = f'{arrow} {format_ele(level)} m'
+    if metres is None:
+        return f'{head}: none within {label(SPACING_MAX_M)}'
+    if metres < 1:
+        return f'{head}: on it'              # not '0 m (90.0°)': the cursor is on that contour
+    return f'{head}: {metres:,.0f} m ({slope_degrees(step, max(metres, 1e-9)):.1f}°)'
 
 
 class KmGrid(QGraphicsItem):
