@@ -11,6 +11,26 @@ the top left of the map:
 - **Topo** - the topographic style.
 - **CyclOGF** - the cycling map.
 
+## Pictures
+
+**File › Open picture…** shows a sketch over the map, under the surface and
+the contours, to trace. Danu doesn't place a picture itself: fit it first,
+then open it here.
+
+- **PNG or JPG with a JOSM PicLayer calibration** - fit the picture over the
+  OGF tiles in JOSM with PicLayer and save its calibration beside it, as
+  `sketch.png.cal`. JOSM must be in its usual projection, EPSG:3857.
+- **PNG or JPG with a world file** - `sketch.pgw`, `sketch.jgw` or
+  `sketch.wld`, in EPSG:3857. One saved by PicLayer lies half a pixel from
+  where JOSM draws it; its `.cal` is exact.
+- **GeoTIFF** - from QGIS's Georeferencer or anything else, in any
+  projection.
+
+Each picture open has a row in the layers button's popup: tick it to show or
+hide it, slide its opacity, **×** to close it. Clicks go through it to the
+map. Save the sketch again, or fit it again in JOSM, and Danu reads it
+again. The pictures open are reopened with the session.
+
 ## The squares
 
 An outline round each square of the working set, the centre one heavier,

@@ -296,7 +296,7 @@ class MapControls(QWidget):
     importWater = Signal()
     importLandforms = Signal()
 
-    def __init__(self, view, editor=None, settings=None, layers=None):
+    def __init__(self, view, editor=None, settings=None, layers=None, pictures=None):
         super().__init__(view)
         self.setStyleSheet(STYLE)
         self.view, self.editor = view, editor
@@ -321,6 +321,13 @@ class MapControls(QWidget):
             held = QWidgetAction(menu)
             held.setDefaultWidget(layers)
             menu.addAction(held)
+            # the pictures under the contours (#389), each a row that comes and goes
+            if pictures is not None:
+                menu.addSeparator()
+                self.pictures_held = QWidgetAction(menu)
+                self.pictures_held.setDefaultWidget(pictures)
+                menu.addAction(self.pictures_held)
+                menu.aboutToShow.connect(lambda: self._fit_pictures(menu))
             self.layers.setMenu(menu)
             self.layers.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         column.end_group()
@@ -430,6 +437,13 @@ class MapControls(QWidget):
         """The tooltips again, a key rebound in the preferences (H6e)."""
         for b, what, action in self._tipped:
             b.setToolTip(self._tip(what, action))
+
+    def _fit_pictures(self, menu: QMenu) -> None:
+        """The menu measured again for the pictures' rows: a menu sizes a
+        widget's action once, when it is added, and the rows come and go
+        after. Last in the menu, so taking it out and back keeps the order."""
+        menu.removeAction(self.pictures_held)
+        menu.addAction(self.pictures_held)
 
     def _button(self, text: str, tip: str, column: _Column, checkable: bool = False,
                 paint=None, lit: bool = False) -> QToolButton:
