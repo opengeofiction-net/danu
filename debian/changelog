@@ -1,3 +1,14 @@
+danu (1.6.2-1) unstable; urgency=medium
+
+  * File > Open picture: a sketch already fitted in JOSM's PicLayer (a
+    .cal beside it), with a world file, or a GeoTIFF in any projection,
+    shown read-only over the tiles and under the contours. Each has a row
+    in the Layers popup to show it and set its opacity, is read again when
+    it or its calibration changes on disk, and reopens with the session
+    (#389).
+
+ -- Lee Kindness <wangi@opengeofiction.net>  Thu, 03 Dec 2026 22:26:44 +0000
+
 danu (1.6.1-1) unstable; urgency=medium
 
   * A scale bar at the bottom left of the map, and View > Grid (Ctrl+G):
