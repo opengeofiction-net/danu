@@ -69,6 +69,8 @@ from .mirror import Importer
 from .open_dialog import OpenDialog
 from .overlays import EnvelopeItem, UnreachedLayer
 from .pending import Pending
+from .picture import FILTER as PICTURE_FILTER
+from .picture import Pictures, PicturesChooser
 from .published import PublishedDem
 from .reference import ReferenceItem
 from .rings import RingsItem
@@ -222,6 +224,11 @@ class MainWindow(QMainWindow):
             self.tile_items.append(item)
         # the layers, chosen from a button on the map (H6b) - see MapControls
         self.layer_chooser = LayersChooser(self.tile_items)
+        # sketches fitted elsewhere, over the tiles (#389); their rows under the layers'
+        self.pictures = Pictures(self.map.scene(), parent=self)
+        self.pictures.failed.connect(self._picture_failed)
+        self.pictures.opened.connect(self._picture_opened)
+        self.pictures_chooser = PicturesChooser(self.pictures)
         self.surface = SurfaceLayer()
         # composing a whole raster goes to a worker from here on: it is 21.7 s
         # at 1 arcsecond and a window manager offers to kill an application
@@ -503,7 +510,8 @@ class MainWindow(QMainWindow):
         self._difference_job = None
         self._difference_for = None             # the build it is being worked out for
         self.surface_panel.styleChanged.connect(lambda _style: self._difference_wanted())
-        self.controls = MapControls(self.map, self.editor, self.settings, layers=self.layer_chooser)
+        self.controls = MapControls(self.map, self.editor, self.settings, layers=self.layer_chooser,
+                                    pictures=self.pictures_chooser)
         self.controls.importWater.connect(self.import_water)
         self.controls.importLandforms.connect(self.import_landforms)
         # magnify (H3d): the map again at the cursor, a few times over
@@ -638,7 +646,8 @@ class MainWindow(QMainWindow):
             for sig in (self._view_settle.timeout, self.surface_panel.styleChanged, self.editor.toolChanged,
                         self.loader.finished, self.elevation.changed, self.layer_chooser.group.idToggled,
                         self.layer_chooser.slider.valueChanged, self.edit_actions['view.magnify'].toggled,
-                        self.edit_actions['view.grid'].toggled, self.edit_actions['view.rings'].toggled):
+                        self.edit_actions['view.grid'].toggled, self.edit_actions['view.rings'].toggled,
+                        self.pictures.changed):
                 sig.connect(lambda *_: self._session_timer.start())
         self.map.zoomChanged.connect(lambda _: self._view_settle.start())
         self.map.horizontalScrollBar().valueChanged.connect(lambda _: self._view_settle.start())
@@ -933,6 +942,33 @@ class MainWindow(QMainWindow):
             a.setText(f'Vie&w as {self.view_as}…' if self.viewing_as else 'Vie&w as…')
         self.show_territory()
         self.show_ground()
+
+    def open_picture(self, path: Path | None = None) -> None:
+        """File › Open picture… (#389): a sketch already fitted, shown under
+        the contours. One already open is read again."""
+        if path is None:
+            items = self.pictures.items
+            start = str(items[-1].path.parent) if items else str(self.zone_dir or Path.home())
+            name, _ = QFileDialog.getOpenFileName(self, 'Open picture', start, PICTURE_FILTER)
+            if not name:
+                return
+            path = Path(name)
+        self.pictures.open(path, asked=True)
+
+    def _picture_opened(self, item) -> None:
+        """Shown where it is: the view moved onto a picture none of which is in it."""
+        loaded = item.loaded
+        how = f'placed by {loaded.calibration.name}' if loaded.calibration else 'placed by its georeferencing'
+        self.statusBar().showMessage(f'{item.name} {how}', 8000)
+        view = self.map.mapToScene(self.map.viewport().rect()).boundingRect()
+        if not view.intersects(item.sceneBoundingRect()):
+            self.map.centerOn(item.scene_centre())
+
+    def _picture_failed(self, why: str, asked: bool) -> None:
+        if asked:
+            QMessageBox.warning(self, 'Open picture', why)
+        else:
+            self.statusBar().showMessage(why)
 
     # ---------------------------------------------------------- signing in
     def account(self) -> None:
@@ -1265,6 +1301,7 @@ class MainWindow(QMainWindow):
         self.fetcher.abort()
         self.zone_editor.detach()
         self.waiting.detach()
+        self.pictures.release()
         if self._alongside_job is not None:     # it held this window, kept by the pool
             self._alongside_job.release()
             self._alongside_job = None
@@ -1423,6 +1460,10 @@ class MainWindow(QMainWindow):
         self.import_action = QAction('&Import…', self)
         self.import_action.triggered.connect(self.importer.start)
         file.addAction(self.import_action)
+        self.open_picture_action = QAction('Open &picture…', self)
+        self.open_picture_action.setToolTip('a sketch fitted in JOSM\'s PicLayer or QGIS, under the contours')
+        self.open_picture_action.triggered.connect(lambda: self.open_picture())
+        file.addAction(self.open_picture_action)
         file.addSeparator()
         self.save_action = QAction('&Save', self)
         self.save_action.setShortcut(QKeySequence(self.settings.key('file.save')))
