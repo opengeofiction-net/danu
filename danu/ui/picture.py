@@ -81,7 +81,9 @@ def _halvings(image: QImage) -> list[QImage]:
 
 
 def _rescaled(p: pc.Placement, sx: float, sy: float) -> pc.Placement:
-    """The placement for the same picture read ``sx`` and ``sy`` times as many pixels across and down."""
+    """The placement for the same picture read ``sx`` and ``sy`` times as many
+    pixels across and down. Every placement read - a .cal's, a world file's,
+    a GeoTIFF's - is for the pixels of the file as it is, so this applies once."""
     c, a, b, f, d, e = p
     return c, a / sx, b / sy, f, d / sx, e / sy
 
@@ -131,6 +133,8 @@ def _read_geotiff(path: Path) -> tuple[QImage, pc.Placement, Path | None]:
     gt = ds.GetGeoTransform(can_return_null=True)
     if gt is None and not ds.GetGCPCount():
         raise pc.PictureError(f'{path.name} has no placement: it is a TIFF, not a GeoTIFF')
+    if gt is None and ds.GetGCPSpatialRef() is None:
+        raise pc.PictureError(f'{path.name} is placed by control points that name no projection')
     if ds.RasterCount == 1 and ds.GetRasterBand(1).GetColorTable() is not None:
         ds = gdal.Translate('', ds, format='VRT', rgbExpand='rgba')
     if any(ds.GetRasterBand(i + 1).DataType != gdal.GDT_Byte for i in range(ds.RasterCount)):

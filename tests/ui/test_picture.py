@@ -108,6 +108,25 @@ def test_a_big_picture_is_read_smaller_in_the_same_place(pictures, tmp_path, mon
     assert (corner.x(), corner.y()) == pytest.approx(m.lonlat_to_scene(lon, lat), abs=1e-3)
 
 
+def test_a_big_picture_placed_by_a_world_file_is_read_smaller_in_the_same_place(pictures, tmp_path, monkeypatch):
+    monkeypatch.setattr(ui_picture, 'MAX_PIXELS', 50 * 25)
+    path = sketch(tmp_path)
+    (tmp_path / 'sketch.png.cal').unlink()
+    (tmp_path / 'sketch.pgw').write_text('10\n0\n0\n-10\n14000005\n-2800005\n')
+    pictures.open(path)
+    (item,) = pictures.items
+    assert item.boundingRect().width() == 50
+    for u, v in ((0, 0), (50, 25)):
+        got = item.mapToScene(QPointF(u, v))
+        lon, lat = pc.lonlat(14_000_000 + 40 * u, -2_800_000 - 40 * v)      # 4 file pixels to one read
+        assert (got.x(), got.y()) == pytest.approx(m.lonlat_to_scene(lon, lat), abs=1e-3)
+
+
+def test_an_upper_case_world_file_is_watched(tmp_path):
+    path = tmp_path / 'sketch.png'
+    assert tmp_path / 'sketch.PGW' in pc.watched(path)
+
+
 def test_halvings_down_to_the_smallest(pictures, tmp_path):
     pictures.open(sketch(tmp_path, w=1100, h=300))
     sizes = [(i.width(), i.height()) for i in pictures.items[0].loaded.levels]
@@ -221,3 +240,16 @@ def test_open_picture_is_in_the_file_menu_and_its_refusal_said(window, tmp_path,
     monkeypatch.setattr(QFileDialog, 'getOpenFileName', lambda *a: (str(sketch(tmp_path)), ''))
     window.open_picture_action.trigger()
     assert [i.name for i in window.pictures.items] == ['sketch.png']
+
+
+def test_a_geotiff_placed_by_control_points_without_a_projection_is_refused(pictures, tmp_path, qtbot):
+    gdal = pytest.importorskip('osgeo.gdal')
+    gdal.UseExceptions()
+    path = tmp_path / 'gcps.tif'
+    ds = gdal.GetDriverByName('GTiff').Create(str(path), 10, 10, 3, gdal.GDT_Byte)
+    ds.SetGCPs([gdal.GCP(126.0, -23.0, 0, 0, 0), gdal.GCP(126.1, -23.0, 0, 10, 0),
+                gdal.GCP(126.0, -23.1, 0, 0, 10)], None)
+    ds = None
+    with qtbot.waitSignal(pictures.failed) as said:
+        pictures.open(path)
+    assert 'name no projection' in said.args[0]

@@ -53,7 +53,8 @@ def watched(path: Path) -> list[Path]:
     """Every file whose change moves or redraws the picture: itself and each
     calibration it could take, present or not, so one saved later is seen."""
     out = [path, path.with_name(path.name + '.cal')]
-    out += [path.with_suffix(ext) for ext in WORLD_EXTS.get(path.suffix.lower(), ('.wld',))]
+    for ext in WORLD_EXTS.get(path.suffix.lower(), ('.wld',)):
+        out += [path.with_suffix(ext), path.with_suffix(ext.upper())]
     return out
 
 
