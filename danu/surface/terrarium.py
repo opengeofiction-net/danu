@@ -351,8 +351,16 @@ def read_state(root: Path) -> dict | None:
 
 
 def write_json(path: Path, data: dict) -> None:
+    """Written whole and renamed into place, and only if it changed: so its
+    mtime says when the tiles last did, and rsync leaves it alone."""
+    text = json.dumps(data, indent=1, sort_keys=True) + '\n'
+    try:
+        if path.read_text() == text:
+            return
+    except OSError:
+        pass
     tmp = path.with_name(f'.{path.name}.tmp')
-    tmp.write_text(json.dumps(data, indent=1, sort_keys=True) + '\n')
+    tmp.write_text(text)
     os.replace(tmp, path)
 
 

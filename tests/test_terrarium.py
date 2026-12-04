@@ -201,8 +201,11 @@ def test_all_removes_a_stale_tile_at_any_level(pub):
 
 def test_nothing_changed_nothing_done(pub):
     t.update(pub, processes=2, report=lambda s: None)
+    files = [pub / t.DIR / t.STATE, pub / t.TILEJSON, pub / t.DIR / t.FLAT]
+    before = [p.stat().st_mtime_ns for p in files]
     counts = t.update(pub, processes=2, report=lambda s: None)
     assert counts['levels'] == {}
+    assert [p.stat().st_mtime_ns for p in files] == before
 
 
 def test_the_command_line(pub):
