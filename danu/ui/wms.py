@@ -32,6 +32,7 @@ from urllib.parse import parse_qs, urlparse
 
 from ..surface.wms import LAYER, WmsError, capabilities, etag, exception, getmap, png, render
 
+# render and png are danu.surface.wms's, re-exported for the editor's callers and tests
 __all__ = ['LAYER', 'PORT', 'SurfaceServer', 'getmap_url', 'png', 'render']
 
 PORT = 8115
