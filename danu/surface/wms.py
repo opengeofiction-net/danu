@@ -153,9 +153,15 @@ def png(rgba: np.ndarray) -> bytes:
 
 # ------------------------------------------------------------- capabilities
 
-def capabilities(base: str, shaded) -> str:
-    if shaded is not None:
-        left, top, right, bottom = shaded.geotransform[0], shaded.geotransform[3], None, None
+def capabilities(base: str, shaded, layers=((LAYER, 'Danu surface'),), bounds=None,
+                 title: str = 'Danu surface', group: str = 'Danu') -> str:
+    """GetCapabilities, 1.1.1: ``layers`` as (name, title), over ``bounds``
+    (west, south, east, north in degrees), or else the surface's extent, or
+    else the world."""
+    if bounds is not None:
+        w, s, e, n = bounds
+    elif shaded is not None:
+        left, top = shaded.geotransform[0], shaded.geotransform[3]
         rows, cols = shaded.dem.shape
         right = left + cols * shaded.geotransform[1]
         bottom = top + rows * shaded.geotransform[5]
@@ -164,9 +170,16 @@ def capabilities(base: str, shaded) -> str:
         n = math.degrees(2 * math.atan(math.exp(top / R)) - math.pi / 2)
     else:
         w, s, e, n = -180.0, -85.0, 180.0, 85.0
+    box = f"<LatLonBoundingBox minx='{w:.6f}' miny='{s:.6f}' maxx='{e:.6f}' maxy='{n:.6f}'/>"
+    inner = ''.join(f"""
+      <Layer queryable='0' opaque='0'>
+        <Name>{name}</Name><Title>{layer_title}</Title>
+        <SRS>EPSG:3857</SRS><SRS>EPSG:4326</SRS>
+        {box}
+      </Layer>""" for name, layer_title in layers)
     return f"""<?xml version='1.0' encoding='UTF-8'?>
 <WMT_MS_Capabilities version='1.1.1'>
-  <Service><Name>OGC:WMS</Name><Title>Danu surface</Title></Service>
+  <Service><Name>OGC:WMS</Name><Title>{title}</Title></Service>
   <Capability>
     <Request>
       <GetCapabilities><Format>application/vnd.ogc.wms_xml</Format>
@@ -178,13 +191,8 @@ def capabilities(base: str, shaded) -> str:
     </Request>
     <Exception><Format>application/vnd.ogc.se_xml</Format></Exception>
     <Layer>
-      <Title>Danu</Title>
-      <SRS>EPSG:3857</SRS><SRS>EPSG:4326</SRS>
-      <Layer queryable='0' opaque='0'>
-        <Name>{LAYER}</Name><Title>Danu surface</Title>
-        <SRS>EPSG:3857</SRS><SRS>EPSG:4326</SRS>
-        <LatLonBoundingBox minx='{w:.6f}' miny='{s:.6f}' maxx='{e:.6f}' maxy='{n:.6f}'/>
-      </Layer>
+      <Title>{group}</Title>
+      <SRS>EPSG:3857</SRS><SRS>EPSG:4326</SRS>{inner}
     </Layer>
   </Capability>
 </WMT_MS_Capabilities>

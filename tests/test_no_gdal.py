@@ -40,6 +40,7 @@ def test_profile_imports_without_gdal():
     imports_without_gdal('danu.core.zones')
     # the Terrarium tile maths (#397); GDAL only where tiles are read and written
     imports_without_gdal('danu.surface.terrarium')
+    imports_without_gdal('danu.wms.app')
     if sys.platform != 'win32':          # the server's, and it locks with fcntl
         imports_without_gdal('danu.drop.app')
 
