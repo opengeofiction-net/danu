@@ -83,8 +83,9 @@ def decode(rgb: np.ndarray) -> np.ndarray:
 
 
 def flat(h: np.ndarray) -> bool:
-    """No height anywhere that the encoding would keep: the same rounding as
-    ``encode``, so a tile is never written that decodes flat."""
+    """Whether ``encode(h)`` decodes to zero everywhere: ``encode`` keeps
+    ``round(h / Q)`` steps, so this is that being zero throughout.
+    ``test_flat_is_what_encodes_flat`` holds the two together."""
     return not np.any(np.round(np.asarray(h, np.float64) / Q))
 
 
@@ -128,7 +129,8 @@ def parent(t: Tile) -> Tile:
 
 def pixel_squares(z: int, x: int, y: int) -> tuple[np.ndarray, np.ndarray]:
     """The degree square of each pixel's centre: (lon of each column, lat of
-    each row), whole degrees, south-west corners."""
+    each row), whole degrees, south-west corners. Half-open: a centre on a
+    degree line is in the square east or north of it, as ``floor`` says."""
     w, s, e, n = bounds(z, x, y)
     step = (e - w) / TILE
     centres = w + (np.arange(TILE) + 0.5) * step
@@ -180,8 +182,9 @@ def active_zones(pub: Path) -> dict[str, Zone]:
 
 
 def owners(zones: dict[str, Zone]) -> dict[tuple[int, int], str]:
-    """Each square's zone. ``zones`` refuses a square in two zones; were one
-    to slip through, the first by name takes it, the same every run."""
+    """Each square's zone. Nothing here checks for a square in two zones:
+    the drop and ``danu.core.zones`` refuse one, and were one to slip
+    through by hand, the first zone by name takes it, the same every run."""
     out: dict[tuple[int, int], str] = {}
     for name in sorted(zones):
         for sq in zones[name].squares:
@@ -252,6 +255,7 @@ def render_z12(x: int, y: int) -> np.ndarray:
         w = gdal.Warp('', _dem(name), format='MEM', dstSRS='EPSG:3857', outputBounds=bounds(Z, x, y),
                       width=TILE, height=TILE, resampleAlg='average', multithread=False)
         a = w.ReadAsArray().astype(np.float64)
+        w = None
         a[~np.isfinite(a)] = 0
         mask = np.zeros((TILE, TILE), bool)
         for lon, lat in squares:
@@ -315,7 +319,7 @@ def _z12_job(xy: tuple[int, int]) -> str:
 def _parent_job(t: Tile) -> str:
     z, x, y = t
     root = Path(_W['root'])
-    h = np.zeros((2 * TILE, 2 * TILE))
+    h = np.zeros((2 * TILE, 2 * TILE))         # a child not there is flat: 0
     for dx in (0, 1):
         for dy in (0, 1):
             c = read_tile(tile_path(root, (z + 1, 2 * x + dx, 2 * y + dy)))
@@ -359,7 +363,7 @@ def write_json(path: Path, data: dict) -> None:
             return
     except OSError:
         pass
-    tmp = path.with_name(f'.{path.name}.tmp')
+    tmp = path.with_name(f'.{path.name}.{os.getpid()}')
     tmp.write_text(text)
     os.replace(tmp, path)
 
@@ -387,8 +391,9 @@ def update(pub: Path, everything: bool = False, processes: int | None = None, ur
     old = None if everything else read_state(root)
     started = time.time()
     if old is None:
-        # everything: every tile the zones cover, and every tile there now at
-        # every level, so one no zone covers any more is found flat and removed
+        # everything: every tile the zones cover and every z12 tile there now;
+        # each level below adds every tile there now at that level. So one no
+        # zone covers any more is found flat and removed, at any level
         todo = _squares_tiles(s for z in zones.values() for s in z.squares) | existing(root)
         how = 'all'
     else:
@@ -425,7 +430,7 @@ def update(pub: Path, everything: bool = False, processes: int | None = None, ur
     flat_png = root / FLAT
     data = png_bytes(encode(np.zeros((TILE, TILE))), comp)
     if not flat_png.exists() or flat_png.read_bytes() != data:
-        tmp = flat_png.with_name(f'.{FLAT}.tmp')
+        tmp = flat_png.with_name(f'.{FLAT}.{os.getpid()}')
         tmp.write_bytes(data)
         os.replace(tmp, flat_png)
     write_json(pub / TILEJSON, tilejson(zones, url))
