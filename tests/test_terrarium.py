@@ -231,7 +231,11 @@ def test_a_failed_update_keeps_the_state_so_the_next_run_retries(pub):
 def test_danu_build_updates_the_tiles_after_the_active_zones_and_before_publishing():
     from pathlib import Path
     text = (Path(__file__).parents[1] / 'server' / 'bin' / 'danu-build').read_text()
+    # the zones are built, and danu-build-zone installs each DEM into PUB, in
+    # the loop that runs it; the tiles must read those, not the last run's
+    built = text.index('built+=("${zone}")')
     active = text.index('} > ${PUB}/active-zones.txt')
     update = text.index('${PYTHON} -m danu.surface.terrarium update ${PUB}')
     published = text.index('progress "# finished')
-    assert active < update < published
+    assert built < active < update < published
+    assert 'install -m 644 ${DEM}' in (Path(__file__).parents[1] / 'server' / 'bin' / 'danu-build-zone').read_text()
