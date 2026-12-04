@@ -132,7 +132,7 @@ def test_a_pixel_takes_the_zone_whose_square_holds_it(pub):
 def test_parents_are_the_mean_of_their_children(pub):
     t.update(pub, processes=2, report=lambda s: None)
     root = pub / t.DIR
-    z12 = sorted(t.existing_z12(root))
+    z12 = sorted(t.existing(root))
     x, y = next((x, y) for x, y in z12 if x % 2 == 0 and y % 2 == 0)
     kids = np.zeros((512, 512))
     for dx in (0, 1):
@@ -186,6 +186,17 @@ def test_a_zone_gone_inactive_leaves_its_ground_flat(pub):
     assert at(pub, 11.25, 0.5) is None
     assert at(pub, 10.75, 0.5) == pytest.approx(100, abs=0.1)
     assert json.loads((pub / t.TILEJSON).read_text())['bounds'] == [10, 0, 11, 1]
+
+
+def test_all_removes_a_stale_tile_at_any_level(pub):
+    t.update(pub, processes=2, report=lambda s: None)
+    # as a crash might leave: a z11 tile with no children under it
+    x, y = next(iter(t.existing(pub / t.DIR, 11)))
+    stale = t.tile_path(pub / t.DIR, (11, 0, 0))     # far from both zones
+    stale.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(t.tile_path(pub / t.DIR, (11, x, y)), stale)
+    counts = t.update(pub, everything=True, processes=2, report=lambda s: None)
+    assert not stale.exists() and counts['levels'][11].get('removed') == 1
 
 
 def test_nothing_changed_nothing_done(pub):

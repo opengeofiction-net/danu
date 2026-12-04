@@ -152,7 +152,9 @@ class Zone:
 
 def active_zones(pub: Path) -> dict[str, Zone]:
     """The zones the renderers load, as ``danu-build`` last listed them, with
-    their DEMs and squares. A listed zone without a DEM is left out."""
+    their DEMs and squares. ``danu-build`` lists only zones with a DEM; one
+    listed without is left out, so its tiles are removed as if it had gone
+    inactive, and come back on the run after its DEM does."""
     try:
         names = [s.strip() for s in (pub / 'active-zones.txt').read_text().splitlines()]
     except OSError:
@@ -221,7 +223,7 @@ def _gdal():
 
 def _init(zones: dict[str, Zone], root: str, comp: int) -> None:
     gdal = _gdal()
-    gdal.SetCacheMax(256 << 20)
+    gdal.SetCacheMax(64 << 20)            # per worker; a tile reads a few blocks
     _W.update(zones=zones, owners=owners(zones), root=root, comp=comp, dems={})
 
 
@@ -323,9 +325,10 @@ def _parent_job(t: Tile) -> str:
 
 
 # ------------------------------------------------------------------ update
-def existing_z12(root: Path) -> set[tuple[int, int]]:
+def existing(root: Path, z: int = Z) -> set[tuple[int, int]]:
+    """The tiles of level ``z`` there now, as (x, y)."""
     out = set()
-    for d in (root / str(Z)).glob('*'):
+    for d in (root / str(z)).glob('*'):
         if d.is_dir() and d.name.isdigit():
             out |= {(int(d.name), int(f.stem)) for f in d.glob('*.png') if f.stem.isdigit()}
     return out
@@ -376,9 +379,9 @@ def update(pub: Path, everything: bool = False, processes: int | None = None, ur
     old = None if everything else read_state(root)
     started = time.time()
     if old is None:
-        # everything: every tile the zones cover, and every tile there now,
-        # so one no zone covers any more is found flat and removed
-        todo = _squares_tiles(s for z in zones.values() for s in z.squares) | existing_z12(root)
+        # everything: every tile the zones cover, and every tile there now at
+        # every level, so one no zone covers any more is found flat and removed
+        todo = _squares_tiles(s for z in zones.values() for s in z.squares) | existing(root)
         how = 'all'
     else:
         todo = dirty_z12(old, zones)
@@ -408,6 +411,8 @@ def update(pub: Path, everything: bool = False, processes: int | None = None, ur
                     tiles = sorted({parent((Z, x, y)) for x, y in tiles})
                 else:
                     tiles = sorted({parent(t) for t in tiles})
+                if how == 'all':
+                    tiles = sorted(set(tiles) | {(level, x, y) for x, y in existing(root, level)})
                 jobs, fn = tiles, _parent_job
     flat_png = root / FLAT
     data = png_bytes(encode(np.zeros((TILE, TILE))), comp)
