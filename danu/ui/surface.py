@@ -48,7 +48,8 @@ from PySide6.QtWidgets import (
 from ..core.square import WorkingSet
 from ..surface import difference, preview, shade, strips
 from ..surface.params import Params
-from ..surface.ramp import Ramp, spectral, traditional
+from ..surface.ramp import RAMPS, Ramp
+from ..surface.wms import Style
 from .trace import grid as _grid
 from .trace import trace as _trace
 
@@ -65,7 +66,6 @@ REBUILD_TIPS = {
     'manual': 'edits leave the surface as it is until it is rebuilt',
 }
 MODES = ('shaded relief', 'hillshade', 'relief', 'slope', 'difference')
-RAMPS = {'spectral': spectral, 'traditional': traditional}
 
 
 # ------------------------------------------------------------------ worker
@@ -633,14 +633,6 @@ class SurfaceBuilder(QObject):
 
 
 # ------------------------------------------------------------------- layer
-
-@dataclass
-class Style:
-    mode: str = 'shaded relief'
-    ramp: str = 'spectral'
-    scaling: shade.Scaling = field(default_factory=shade.Scaling)
-    shade_strength: float = 1.0
-
 
 def _same_grid(a, b) -> bool:
     """Whether a box in one is a box in the other - the same cells over the

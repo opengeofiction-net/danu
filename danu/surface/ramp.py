@@ -119,3 +119,7 @@ def spectral(lo: float = 0.0, hi: float = 1.0) -> Ramp:
 
 def relief_ramp_path() -> Path:
     return Path(str(resources.files('danu.surface').joinpath('relief.ramp')))
+
+
+# the ramps a style names, by name
+RAMPS = {'spectral': spectral, 'traditional': traditional}
