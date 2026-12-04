@@ -31,14 +31,35 @@ def test_terrarium_is_the_published_encoding():
     assert rgb[:, 0, 1].tolist() == [131, 232, 128]
 
 
-def test_the_tiles_over_a_square_are_those_whose_pixels_it_holds():
-    sq = SquareName(86, 20)
-    over = t.tiles_over(sq)
-    near = {(x + dx, y + dy) for x, y in over for dx in (-1, 0, 1) for dy in (-1, 0, 1)}
+@pytest.mark.parametrize('lon, lat', [(86, 20), (0, 0), (45, -1), (-180, 60), (179, -85), (90, 84)])
+def test_the_tiles_over_a_square_hold_every_pixel_it_holds(lon, lat):
+    # 0, 45, 90 and -180 east are tile edges at z12: the case rounding can miss
+    over = t.tiles_over(SquareName(lon, lat))
+    n = 2 ** t.Z
+    near = {(x + dx, y + dy) for x, y in over for dx in (-1, 0, 1) for dy in (-1, 0, 1)
+            if 0 <= x + dx < n and 0 <= y + dy < n}
     for x, y in near:
         lons, lats = t.pixel_squares(t.Z, x, y)
-        holds = bool(np.any(lons == 86) and np.any(lats == 20))
-        assert holds == ((x, y) in over), (x, y)
+        holds = bool(np.any(lons == lon) and np.any(lats == lat))
+        if holds:
+            assert (x, y) in over, (x, y)
+    # and no more than a hair's width over: at most one extra column and row
+    xs, ys = {x for x, _ in over}, {y for _, y in over}
+    held = {(x, y) for x, y in near if np.any(t.pixel_squares(t.Z, x, y)[0] == lon)
+            and np.any(t.pixel_squares(t.Z, x, y)[1] == lat)}
+    assert len(xs) - len({x for x, _ in held}) <= 2 and len(ys) - len({y for _, y in held}) <= 2
+
+
+def test_flat_is_what_encodes_flat():
+    for v in (0.0, 0.049, 0.05, -0.05, 0.051, 0.15):
+        h = np.full((2, 2), v)
+        assert t.flat(h) == (not np.any(t.decode(t.encode(h))))
+
+
+def test_a_malformed_state_rebuilds_everything(pub):
+    t.update(pub, processes=2, report=lambda s: None)
+    (pub / t.DIR / t.STATE).write_text('{"version": 1, "zones": {"west": {"dem": [1, 2]}}}')
+    assert t.update(pub, processes=2, report=lambda s: None)['mode'] == 'all'
 
 
 def test_tile_bounds_are_gdals_grid():

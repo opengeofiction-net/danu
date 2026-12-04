@@ -12,7 +12,9 @@ What is built, from ``PUB``, the build's publish directory:
   and the smoothed one is visibly soft (#397, step 0).
 - **Zone cut:** a pixel takes the zone whose square holds its centre, the
   squares from ``PUB/osm-squares/<zone>/``. Sea, squares in no active zone
-  and blank squares are height 0.
+  and blank squares are height 0. The cut is made after the warp, so a pixel
+  on a square's edge averages the fraction of a 1" cell beyond it, from the
+  zone's own DEM: its half-cell margin, or whatever that DEM holds there.
 - **Encoding:** Terrarium, ``v = h + 32768``, ``R = floor(v / 256)``,
   ``G = floor(v) mod 256``, ``B = floor(frac(v) * 256)``, heights first
   rounded to 0.1 m. 256 px PNGs in EPSG:3857.
@@ -81,8 +83,9 @@ def decode(rgb: np.ndarray) -> np.ndarray:
 
 
 def flat(h: np.ndarray) -> bool:
-    """No height anywhere that the encoding would keep."""
-    return not np.any(np.abs(h) >= Q / 2)
+    """No height anywhere that the encoding would keep: the same rounding as
+    ``encode``, so a tile is never written that decodes flat."""
+    return not np.any(np.round(np.asarray(h, np.float64) / Q))
 
 
 # ---------------------------------------------------------------- tile maths
@@ -108,9 +111,12 @@ def tiles_over(square: SquareName, z: int = Z) -> set[tuple[int, int]]:
     size = 2 * HALF / n
     x0, x1 = R * math.radians(square.lon), R * math.radians(square.lon + 1)
     y0, y1 = _merc_y(square.lat), _merc_y(square.lat + 1)
-    eps = size * 1e-9
-    tx0, tx1 = int((x0 + HALF) // size), int((x1 - eps + HALF) // size)
-    ty0, ty1 = int((HALF - y1) // size), int((HALF - y0 - eps) // size)
+    # widened by a hair each way: a square edge on a tile edge (every 45
+    # degrees of longitude at z12) may round either way, and a tile too many
+    # is harmless where one too few leaves a hole
+    eps = 1e-9
+    tx0, tx1 = math.floor((x0 + HALF) / size - eps), math.floor((x1 + HALF) / size + eps)
+    ty0, ty1 = math.floor((HALF - y1) / size - eps), math.floor((HALF - y0) / size + eps)
     return {(x, y) for x in range(max(0, tx0), min(n - 1, tx1) + 1)
             for y in range(max(0, ty0), min(n - 1, ty1) + 1)}
 
@@ -332,7 +338,13 @@ def read_state(root: Path) -> dict | None:
         return None
     if not isinstance(data, dict) or data.get('version') != STATE_VERSION:
         return None
-    return data.get('zones', {})
+    zones = data.get('zones')
+    # anything not as written is a reason to rebuild everything, not to guess
+    if not isinstance(zones, dict) or not all(
+            isinstance(z, dict) and isinstance(z.get('dem'), list) and isinstance(z.get('squares'), list)
+            and all(isinstance(q, list) and len(q) == 2 for q in z['squares']) for z in zones.values()):
+        return None
+    return zones
 
 
 def write_json(path: Path, data: dict) -> None:
@@ -398,9 +410,11 @@ def update(pub: Path, everything: bool = False, processes: int | None = None, ur
                     tiles = sorted({parent(t) for t in tiles})
                 jobs, fn = tiles, _parent_job
     flat_png = root / FLAT
-    put_flat = png_bytes(encode(np.zeros((TILE, TILE))), comp)
-    if not flat_png.exists() or flat_png.read_bytes() != put_flat:
-        flat_png.write_bytes(put_flat)
+    data = png_bytes(encode(np.zeros((TILE, TILE))), comp)
+    if not flat_png.exists() or flat_png.read_bytes() != data:
+        tmp = flat_png.with_name(f'.{FLAT}.tmp')
+        tmp.write_bytes(data)
+        os.replace(tmp, flat_png)
     write_json(pub / TILEJSON, tilejson(zones, url))
     write_json(root / STATE, {'version': STATE_VERSION,
                               'zones': {n: z.state() for n, z in sorted(zones.items())}})
