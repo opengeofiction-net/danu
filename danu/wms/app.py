@@ -22,8 +22,9 @@ Sea and ground no zone covers are clear.
 
 **Caching** is nginx's, on api. Every answer carries
 ``Cache-Control: public, max-age=3600`` and an ETag of the request and of
-``state.json``'s mtime, which an update changes only when the tiles did; so
-nginx revalidates hourly, and is told 304 until the ground has changed.
+``state.json``'s mtime, which an update changes only when some tile did -
+anywhere, so a sea tile's ETag moves too, and costs one 200 of a cached
+blank. nginx revalidates hourly and is told 304 until then.
 """
 
 from __future__ import annotations
