@@ -11,7 +11,10 @@ plain WSGI under gunicorn on util, behind nginx at
 request's, at most z12, decoded to heights and shaded and coloured by
 ``danu.surface.wms`` as the editor's Show in JOSM is. So the WMS shows the
 same zone joins and edges as the Terrarium tiles, from one resampling, and
-needs no overviews of its own. Three layers:
+needs no overviews of its own. Finer than z12 - about the published DEM's
+1 arcsecond - z12's heights are interpolated bilinearly to the pixels and
+shaded there, so a zoomed-in map is smooth rather than z12's cells as
+blocks; the coast stays on z12's cell edges. Three layers:
 
 - ``relief``: shaded relief in the topo tiles' hypsometric ramp;
 - ``elevation``: the spectral ramp over ``WMS_ELEVATION`` (lo,hi metres),
@@ -107,7 +110,8 @@ class Ground:
     def shaded(self, bbox3857, pixel: float) -> shade.Shaded | None:
         """The heights under a box, from the zoom whose pixels are no larger
         than ``pixel`` metres (at most z12), with a pixel of ground around it
-        for the hillshade, and their hillshade: None where all is flat."""
+        for the hillshade, and their hillshade: None where all is flat. Asked
+        finer than z12, z12's heights interpolated to the pixels (``_finer``)."""
         z = max(0, min(terrarium.Z, math.ceil(math.log2(2 * terrarium.HALF / (terrarium.TILE * pixel)) - 1e-9)))
         n = 2 ** z
         size = 2 * terrarium.HALF / n
@@ -131,7 +135,41 @@ class Ground:
         if not any_ground:
             return None
         gt = (-terrarium.HALF + tx0 * size, cell, 0.0, terrarium.HALF - ty0 * size, 0.0, -cell)
-        return shade.Shaded(dem=dem, shade=_hillshade(dem, gt), geotransform=gt, metres=cell)
+        f = 2 ** max(0, min(MAX_TILE_Z - terrarium.Z, math.ceil(math.log2(cell / pixel) - 1e-9)))
+        if f > 1:
+            dem, gt = _finer(dem, gt, bbox3857, f)
+        return shade.Shaded(dem=dem, shade=_hillshade(dem, gt), geotransform=gt, metres=gt[1])
+
+
+def _finer(dem: np.ndarray, gt: tuple, bbox3857, f: int) -> tuple[np.ndarray, tuple]:
+    """z12's heights under a box asked finer than z12, ``f`` pixels to a
+    cell, bilinear between the cells' centres: nearest would draw each cell
+    as a flat block, and its hillshade as steps. The coast stays where z12
+    has it - a pixel in a sea cell keeps the sea's height, else bilinear
+    would carry the land half a cell out to sea. Cropped to the box and two
+    cells round it first, so the work is the box's at ``f``."""
+    cell = gt[1]
+    x0, y0, x1, y1 = bbox3857
+    rows, cols = dem.shape
+    c0 = max(0, int(math.floor((x0 - gt[0]) / cell)) - 2)
+    c1 = min(cols, int(math.floor((x1 - gt[0]) / cell)) + 3)
+    r0 = max(0, int(math.floor((gt[3] - y1) / cell)) - 2)
+    r1 = min(rows, int(math.floor((gt[3] - y0) / cell)) + 3)
+    dem = dem[r0:r1, c0:c1]
+
+    def axis(n):
+        s = np.clip((np.arange(n * f) + 0.5) / f - 0.5, 0, n - 1)
+        i0 = np.floor(s).astype(np.int64)
+        i1 = np.minimum(i0 + 1, n - 1)
+        return i0, i1, (s - i0).astype(np.float32)
+    ra, rb, wr = axis(dem.shape[0])
+    ca, cb, wc = axis(dem.shape[1])
+    top = dem[ra][:, ca] * (1 - wc) + dem[ra][:, cb] * wc
+    bottom = dem[rb][:, ca] * (1 - wc) + dem[rb][:, cb] * wc
+    fine = top * (1 - wr[:, None]) + bottom * wr[:, None]
+    near = np.repeat(np.repeat(dem, f, axis=0), f, axis=1)
+    fine = np.where(near > 0, fine, near).astype(np.float32)
+    return fine, (gt[0] + c0 * cell, cell / f, 0.0, gt[3] - r0 * cell, 0.0, -cell / f)
 
 
 def _hillshade(dem: np.ndarray, gt: tuple) -> np.ndarray:

@@ -174,3 +174,56 @@ def test_create_reads_the_environment(monkeypatch, pub):
     monkeypatch.setenv('WMS_ELEVATION', '-100,2500')
     a = A.create()
     assert a.config.root == pub / t.DIR and a.config.elevation == (-100.0, 2500.0)
+
+
+def tile_heights(app, z, x, y):
+    """The heights a z/x/y tile is drawn from, on its own pixels."""
+    w, s, e, n = t.bounds(z, x, y)
+    sh = app.ground.shaded((w, s, e, n), (e - w) / t.TILE)
+    gt = sh.geotransform
+    c0, r0 = round((w - gt[0]) / gt[1]), round((gt[3] - n) / -gt[5])
+    return sh, sh.dem[r0:r0 + t.TILE, c0:c0 + t.TILE]
+
+
+def test_finer_than_z12_the_heights_are_smooth_not_blocks(app):
+    x, y = tile_at(10.5, 0.5, 14)
+    sh, h = tile_heights(app, 14, x, y)
+    assert sh.metres == pytest.approx(2 * t.HALF / 2 ** 14 / t.TILE)
+    blocks_ = blocks(app, x, y)
+    # the ridge rises east in steps between cells; bilinear spreads each step
+    # over the pixels between the cells' centres instead of one jump
+    step = np.abs(np.diff(blocks_, axis=1)).max()
+    assert step > 0
+    assert np.abs(np.diff(h, axis=1)).max() <= step / 2
+    assert np.abs(h - blocks_).max() <= step
+
+
+def blocks(app, x, y):
+    """The z12 cells under a z14 tile, each as its 4x4 pixels: what nearest drew."""
+    z12 = app.ground.tile(12, x // 4, y // 4)
+    q = t.TILE // 4
+    cells = z12[(y % 4) * q:(y % 4 + 1) * q, (x % 4) * q:(x % 4 + 1) * q]
+    return np.repeat(np.repeat(cells, 4, axis=0), 4, axis=1)
+
+
+def test_finer_than_z12_the_coast_stays_on_z12s_cell_edges(app):
+    x, y = tile_at(11.0, 0.5, 14)           # the zone ends at 11E, sea beyond
+    _, h = tile_heights(app, 14, x, y)
+    near = blocks(app, x, y)
+    assert np.any(near > 0) and np.any(near <= 0)
+    assert np.array_equal(h > 0, near > 0)
+
+
+def test_finer_than_z12_neighbouring_tiles_meet_without_a_seam(app):
+    x, y = tile_at(10.5, 0.5, 14)
+    _, a = tile_heights(app, 14, x, y)
+    _, b = tile_heights(app, 14, x + 1, y)
+    step = np.median(np.diff(a, axis=1))
+    assert np.abs(b[:, 0] - a[:, -1] - step).max() < 0.05 * abs(step) + 1e-3
+
+
+def test_z12_and_coarser_draw_z12s_cells_as_they_are(app):
+    x, y = tile_at(10.5, 0.5)
+    sh, h = tile_heights(app, 12, x, y)
+    assert sh.metres == pytest.approx(2 * t.HALF / 2 ** 12 / t.TILE)
+    assert np.array_equal(h, app.ground.tile(12, x, y))
