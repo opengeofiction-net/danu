@@ -155,7 +155,8 @@ the tools for everything else.
 - **R55** Every landform is drawn and edited in the editor as a contour is,
   as what it is: a line across the contours, a cliff with its low side to its
   right, which Reverse turns as it does a coastline, a flat area as a closed
-  ring. Its kind may be changed to any other. Grading a line across the
+  ring. Its kind may be changed to any other, a contour made any landform,
+  and a landform with one height a contour. Grading a line across the
   contours gives it a point at each crossing.
 - **R27** Flowing water is never flattened. A river area descends along its
   course.

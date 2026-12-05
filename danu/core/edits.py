@@ -1139,6 +1139,52 @@ def mark_coastline(square: Square, way_id: int, on: bool) -> Command | str:
     return SetTags(way_id, dict(way.tags), {k: v for k, v in way.tags.items() if k != 'natural'})
 
 
+# a landform held flat at its level, an area (R50)
+FLAT_KINDS = ('dry_lake', 'plateau')
+
+
+def contour_landform(square: Square, way_id: int, kind: str, reverse: bool = False) -> Command | str:
+    """The command that makes a contour a landform, or a landform with one
+    height a contour again (R55); or why not, as a string. Other tags are
+    kept, and the contour's ``ele`` goes where the kind has a place for it:
+
+    - a **cliff** or an **earth bank** keeps it as its top's (R51), turned
+      round with ``reverse`` so its low side is on its right;
+    - a **dry lake** or a **plateau** keeps it as its level (R50), closed;
+    - a **ridge**, an **arete**, a **valley**, a **gully** or a **gorge**
+      drops it: one height along a crest or a floor says nothing, and G
+      grades it.
+
+    ``kind`` 'contour' makes a landform a contour: a cliff with its top's
+    ``ele``, a flat area with its level on the way; ``natural`` and a
+    cliff's ``height`` go."""
+    way = square.ways.get(way_id)
+    if way is None:
+        return 'that way is no longer there'
+    if 'water' in way.tags or water_tags(way.tags):
+        return 'it is water'
+    was = way.tags.get('natural')
+    if kind == 'contour':
+        if was is None:
+            return 'it is a contour already'
+        if way.ele is None:
+            return f'the {was.replace("_", " ")} has no one height to be a contour at'
+        return SetTags(way_id, dict(way.tags),
+                       {k: v for k, v in way.tags.items() if k not in ('natural', 'height', 'contour')})
+    if was is not None:
+        return f'it is natural={was} already'
+    if way.ele is None:
+        return 'only a contour - a way with an ele - is made a landform here'
+    if kind in FLAT_KINDS and not way.closed:
+        return f'a {kind.replace("_", " ")} is an area: only a closed contour is made one'
+    drop = ('contour',) if kind in DIRECTED or kind in FLAT_KINDS else ('contour', 'ele')
+    after = {**{k: v for k, v in way.tags.items() if k not in drop}, 'natural': kind}
+    retag = SetTags(way_id, dict(way.tags), after)
+    if reverse and kind in DIRECTED:
+        return Compound([retag, ReverseWay(way_id, kind.replace('_', ' '))], name=f'contour made {kind}')
+    return retag
+
+
 @dataclass
 class SetTags(Command):
     """A way's tags replaced - the elevation changed, most often."""

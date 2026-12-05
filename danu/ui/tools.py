@@ -28,6 +28,7 @@ from PySide6.QtCore import QObject, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QCursor, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import QGraphicsItem
 
+from ..checks import landforms as checks_landforms
 from ..checks import loops
 from ..checks.files import API_LIMIT
 from ..core import crossfix, edits, geometry, profile
@@ -2540,24 +2541,79 @@ class EditController(QObject):
         """The selected landform made another - its ``natural`` tag: a ridge
         an arete, a valley a gorge, a cliff a ridge; any kind to any other,
         its other tags kept (#191). A way, or a flat area's relation. One step
-        on the history."""
+        on the history.
+
+        A contour is made a landform, and a landform with one height a
+        contour - ``kind`` 'contour' - by ``edits.contour_landform`` (R55): a
+        cliff turned so the contours beside it put its low side on its
+        right."""
         sel = self.selection
         feature = None
         if sel is not None and sel.relation is not None:
             feature = sel.relation
         elif sel is not None and sel.way is not None and not sel.spot:
             feature = sel.way
+        contour = self.selected_contour()
+        if contour is not None and kind == 'contour':
+            return False
+        if contour is not None or (kind == 'contour' and sel is not None and sel.relation is None
+                                   and feature is not None):
+            return self._contour_landform(sel.square, feature, kind)
         if feature is None or landform_kind(feature.tags) is None:
             self.message.emit('no landform selected')
             return False
         was = feature.tags.get('natural')
         if kind == was:
             return False
+        if kind == 'contour':
+            self.message.emit(f'a {was.replace("_", " ")} relation has no one way to be a contour')
+            return False
         after = {**feature.tags, 'natural': kind}
         cmd = (edits.SetRelationTags(feature.id, dict(feature.tags), after) if sel.relation is not None
                else edits.SetTags(feature.id, dict(feature.tags), after))
         self.do(sel.square, cmd)
         self.message.emit(f'{was.replace("_", " ")} made {_a(kind)}')
+        self.overlay.update()
+        return True
+
+    def selected_contour(self) -> Way | None:
+        """The contour selected, whole or by a node of it - not a coastline,
+        water, a landform or a fill line - or None."""
+        sel = self.selection
+        if sel is None or sel.relation is not None or sel.way is None or sel.spot or self.picked:
+            return None
+        way = sel.way
+        if (way.ele is None or landform_kind(way.tags) is not None or is_coastline(way)
+                or 'danu:fill' in way.tags or (sel.square.name, way.id) in self.layer.water):
+            return None
+        return way
+
+    def _contour_landform(self, square: Square, way: Way, kind: str) -> bool:
+        """A contour made a landform, or a landform a contour (R55)."""
+        if kind != 'contour' and kind not in LANDFORM_TOOL_KINDS:
+            raise ValueError(kind)
+        reverse = False
+        if kind in edits.DIRECTED:
+            back, right = checks_landforms.square_votes(square, way)
+            reverse = back > right
+        was = (f'the {format_ele(way.ele)} m contour' if landform_kind(way.tags) is None
+               else f'the {way.tags["natural"].replace("_", " ")}')
+        cmd = edits.contour_landform(square, way.id, kind, reverse=reverse)
+        if isinstance(cmd, str):
+            self.message.emit(f'not changed: {cmd}')
+            return False
+        self.do(square, cmd)
+        if kind == 'contour':
+            said = f'{was} made a contour at {format_ele(way.ele)} m'
+        elif kind in edits.DIRECTED:
+            said = (f'{was} made {_a(kind)}, its top at {format_ele(way.ele)} m - '
+                    + ('turned so its low side is on its right, as the contours beside it say' if reverse
+                       else 'its low side on its right; R reverses it'))
+        elif kind in edits.FLAT_KINDS:
+            said = f'{was} made {_a(kind)}, held flat at {format_ele(way.ele)} m'
+        else:
+            said = f'{was} made {_a(kind)}, with no levels yet: G grades it'
+        self.message.emit(said)
         self.overlay.update()
         return True
 
