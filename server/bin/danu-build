@@ -273,6 +273,16 @@ echo
 echo "############ wiki index ############"
 ${PYTHON} -m danu.report.zones_to_multimap ${BASE} -copyto ${PUB} || true
 
+# Terrarium tiles of the active zones (#397): a MapLibre raster-dem source,
+# PUB/terrarium/ and PUB/terrarium.json. After active-zones.txt, which says
+# what goes in, and every run, since a zone going inactive changes them too.
+# Incremental: only the tiles under zones that changed are rebuilt, and only
+# tiles whose bytes changed are rewritten. Published by the progress line below
+echo
+echo "############ terrarium tiles ############"
+terrarium_failed=0
+${PYTHON} -m danu.surface.terrarium update ${PUB} || terrarium_failed=1
+
 echo
 echo "=== built ${#built[@]}: ${built[*]:-none}"
 echo "=== unchanged ${#skipped[@]}: ${skipped[*]:-none}"
@@ -282,6 +292,11 @@ if [ -n "${inactive_list}" ]; then
 fi
 echo "=== renderers load $(grep -vc '^#' ${PUB}/active-zones.txt) zones"
 progress "# finished $(date -u '+%Y-%m-%dT%H:%M:%SZ'), built ${#built[@]}, unchanged ${#skipped[@]}, failed ${#failed[@]}"
+if [ ${terrarium_failed} -ne 0 ]; then
+	# the zones built are published all the same; the tiles are put right by
+	# the next run, which finds the same zones changed against state.json
+	echo "=== FAILED terrarium tiles" >&2
+fi
 if [ ${#failed[@]} -gt 0 ]; then
 	echo "=== FAILED ${#failed[@]}: ${failed[*]}" >&2
 	# the limit file stays, so the next run retries the same list rather than
@@ -293,3 +308,6 @@ fi
 if [ ${limited} -eq 1 ]; then
 	rm -f ${LIMIT} && echo "=== $(basename ${LIMIT}) done, removed"
 fi
+# the tiles failing fails the unit, so it is seen; the limit file has done its
+# job by now, since the zones themselves built
+[ ${terrarium_failed} -eq 0 ] || exit 1

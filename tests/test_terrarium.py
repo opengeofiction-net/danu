@@ -213,3 +213,29 @@ def test_nothing_changed_nothing_done(pub):
 def test_the_command_line(pub):
     assert t.main(['update', str(pub), '--processes', '2']) == 0
     assert (pub / t.DIR / t.STATE).exists()
+
+
+def test_a_failed_update_keeps_the_state_so_the_next_run_retries(pub):
+    t.update(pub, processes=2, report=lambda s: None)
+    state = (pub / t.DIR / t.STATE).read_text()
+    good = (pub / 'east' / 'dem-east.tif').read_bytes()
+    (pub / 'east' / 'dem-east.tif').write_bytes(b'not a tiff')
+    with pytest.raises(RuntimeError):
+        t.update(pub, processes=2, report=lambda s: None)
+    assert (pub / t.DIR / t.STATE).read_text() == state
+    (pub / 'east' / 'dem-east.tif').write_bytes(good)
+    counts = t.update(pub, processes=2, report=lambda s: None)
+    assert counts['mode'] == 'incremental' and counts['levels']
+
+
+def test_danu_build_updates_the_tiles_after_the_active_zones_and_before_publishing():
+    from pathlib import Path
+    text = (Path(__file__).parents[1] / 'server' / 'bin' / 'danu-build').read_text()
+    # the zones are built, and danu-build-zone installs each DEM into PUB, in
+    # the loop that runs it; the tiles must read those, not the last run's
+    built = text.index('built+=("${zone}")')
+    active = text.index('} > ${PUB}/active-zones.txt')
+    update = text.index('${PYTHON} -m danu.surface.terrarium update ${PUB}')
+    published = text.index('progress "# finished')
+    assert built < active < update < published
+    assert 'install -m 644 ${DEM}' in (Path(__file__).parents[1] / 'server' / 'bin' / 'danu-build-zone').read_text()
