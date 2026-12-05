@@ -155,7 +155,8 @@ def png(rgba: np.ndarray) -> bytes:
 
 def capabilities(base: str, shaded, layers=((LAYER, 'Danu surface'),), bounds=None,
                  title: str = 'Danu surface', group: str = 'Danu', attribution=None) -> str:
-    """GetCapabilities, 1.1.1: ``layers`` as (name, title), over ``bounds``
+    """GetCapabilities, 1.1.1: ``layers`` as (name, title) or (name, title,
+    abstract), over ``bounds``
     (west, south, east, north in degrees), or else the surface's extent, or
     else the world. ``attribution``, a (title, url), is the group layer's,
     which its layers inherit."""
@@ -172,12 +173,14 @@ def capabilities(base: str, shaded, layers=((LAYER, 'Danu surface'),), bounds=No
     else:
         w, s, e, n = -180.0, -85.0, 180.0, 85.0
     box = f"<LatLonBoundingBox minx='{w:.6f}' miny='{s:.6f}' maxx='{e:.6f}' maxy='{n:.6f}'/>"
+    def about(layer):
+        return f'<Abstract>{layer[2]}</Abstract>' if len(layer) > 2 else ''
     inner = ''.join(f"""
       <Layer queryable='0' opaque='0'>
-        <Name>{name}</Name><Title>{layer_title}</Title>
+        <Name>{layer[0]}</Name><Title>{layer[1]}</Title>{about(layer)}
         <SRS>EPSG:3857</SRS><SRS>EPSG:4326</SRS>
         {box}
-      </Layer>""" for name, layer_title in layers)
+      </Layer>""" for layer in layers)
     credit = ''
     if attribution is not None:
         credit = (f"\n      <Attribution><Title>{attribution[0]}</Title><OnlineResource xlink:type='simple'"

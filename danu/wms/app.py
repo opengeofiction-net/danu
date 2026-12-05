@@ -49,7 +49,8 @@ from ..surface import shade, terrarium, wms
 LAYERS = {
     'relief': ('Relief', wms.Style(mode='shaded relief', ramp='traditional')),
     'elevation': ('Elevation', wms.Style(mode='relief', ramp='spectral')),
-    'slope': ('Slope', wms.Style(mode='slope')),
+    'slope': ('Slope', wms.Style(mode='slope'),
+              'The slope of the published DEM, contour steps and all.'),
 }
 MAX_TILE_Z = 16
 URL = 'https://data.opengeofiction.net/dem/wms'
@@ -258,7 +259,7 @@ class WmsApp:
         xml = {'Content-Type': 'application/vnd.ogc.se_xml'}
         if req == 'getcapabilities':
             body = wms.capabilities(self.config.url, None,
-                                    layers=[(name, title) for name, (title, _) in LAYERS.items()],
+                                    layers=[(name, title, *about) for name, (title, _, *about) in LAYERS.items()],
                                     bounds=self.ground.bounds(),
                                     title='OpenGeofiction elevation', group='OpenGeofiction elevation',
                                     attribution=ATTRIBUTION)

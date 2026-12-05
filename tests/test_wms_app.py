@@ -67,6 +67,9 @@ def test_capabilities_name_the_three_layers_over_the_zones(app):
     box = next(root.iter('LatLonBoundingBox')).attrib
     assert (float(box['minx']), float(box['maxx'])) == (10, 11)
     assert A.URL in body.decode()
+    slope = next(e for e in root.iter('Layer') if e.findtext('Name') == 'slope')
+    assert 'contour steps' in slope.findtext('Abstract')
+    assert next(e for e in root.iter('Layer') if e.findtext('Name') == 'relief').find('Abstract') is None
     credit = next(root.iter('Attribution'))
     assert credit.find('Title').text == 'OpenGeofiction contributors, CC BY-NC-SA 3.0'
     href = credit.find('OnlineResource').get('{http://www.w3.org/1999/xlink}href')
