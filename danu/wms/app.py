@@ -53,6 +53,7 @@ MAX_TILE_Z = 16
 URL = 'https://data.opengeofiction.net/dem/wms'
 ELEVATION = (0.0, 4000.0)
 CACHE = 'public, max-age=3600'
+ATTRIBUTION = ('OpenGeofiction contributors, CC BY-NC-SA 3.0', terrarium.COPYRIGHT)
 ZFACTOR = 2.0                    # the editor's hillshade
 _REASONS = {200: 'OK', 304: 'Not Modified', 400: 'Bad Request', 404: 'Not Found',
             405: 'Method Not Allowed', 503: 'Service Unavailable'}
@@ -228,7 +229,8 @@ class WmsApp:
             body = wms.capabilities(self.config.url, None,
                                     layers=[(name, title) for name, (title, _) in LAYERS.items()],
                                     bounds=self.ground.bounds(),
-                                    title='OpenGeofiction elevation', group='OpenGeofiction elevation')
+                                    title='OpenGeofiction elevation', group='OpenGeofiction elevation',
+                                    attribution=ATTRIBUTION)
             return 200, {'Content-Type': 'application/vnd.ogc.wms_xml', 'Cache-Control': CACHE}, body.encode()
         if req != 'getmap':
             return 400, xml, wms.exception('REQUEST is GetCapabilities or GetMap')

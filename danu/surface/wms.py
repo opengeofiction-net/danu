@@ -154,10 +154,11 @@ def png(rgba: np.ndarray) -> bytes:
 # ------------------------------------------------------------- capabilities
 
 def capabilities(base: str, shaded, layers=((LAYER, 'Danu surface'),), bounds=None,
-                 title: str = 'Danu surface', group: str = 'Danu') -> str:
+                 title: str = 'Danu surface', group: str = 'Danu', attribution=None) -> str:
     """GetCapabilities, 1.1.1: ``layers`` as (name, title), over ``bounds``
     (west, south, east, north in degrees), or else the surface's extent, or
-    else the world."""
+    else the world. ``attribution``, a (title, url), is the group layer's,
+    which its layers inherit."""
     if bounds is not None:
         w, s, e, n = bounds
     elif shaded is not None:
@@ -177,6 +178,10 @@ def capabilities(base: str, shaded, layers=((LAYER, 'Danu surface'),), bounds=No
         <SRS>EPSG:3857</SRS><SRS>EPSG:4326</SRS>
         {box}
       </Layer>""" for name, layer_title in layers)
+    credit = ''
+    if attribution is not None:
+        credit = (f"\n      <Attribution><Title>{attribution[0]}</Title><OnlineResource xlink:type='simple'"
+                  f" xlink:href='{attribution[1]}' xmlns:xlink='http://www.w3.org/1999/xlink'/></Attribution>")
     return f"""<?xml version='1.0' encoding='UTF-8'?>
 <WMT_MS_Capabilities version='1.1.1'>
   <Service><Name>OGC:WMS</Name><Title>{title}</Title></Service>
@@ -192,7 +197,7 @@ def capabilities(base: str, shaded, layers=((LAYER, 'Danu surface'),), bounds=No
     <Exception><Format>application/vnd.ogc.se_xml</Format></Exception>
     <Layer>
       <Title>{group}</Title>
-      <SRS>EPSG:3857</SRS><SRS>EPSG:4326</SRS>{inner}
+      <SRS>EPSG:3857</SRS><SRS>EPSG:4326</SRS>{credit}{inner}
     </Layer>
   </Capability>
 </WMT_MS_Capabilities>
