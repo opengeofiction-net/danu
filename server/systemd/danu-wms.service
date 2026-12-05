@@ -26,6 +26,10 @@ Group=ogf
 ExecStart=/usr/bin/gunicorn --config python:danu.drop.gunicorn --bind ${WMS_BIND} --workers 4 \
 	--timeout 60 --access-logfile - danu.wms.app:create()
 Restart=on-failure
+# yields to danu-build and util's other jobs; four cores at most, even if
+# --workers is raised
+Nice=10
+CPUQuota=400%
 
 [Install]
 WantedBy=multi-user.target
