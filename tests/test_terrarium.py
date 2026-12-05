@@ -152,6 +152,8 @@ def test_published_beside_it_flat_png_and_tilejson(pub):
     tj = json.loads((pub / t.TILEJSON).read_text())
     assert tj['encoding'] == 'terrarium' and tj['maxzoom'] == 12 and tj['tiles'] == [t.URL]
     assert tj['bounds'] == [10, 0, 12, 1]
+    assert tj['attribution'] == ('© <a href="https://wiki.opengeofiction.net/index.php/'
+                                 'OpenGeofiction:Copyright">OpenGeofiction contributors, CC BY-NC-SA 3.0</a>')
 
 
 def test_incremental_is_the_same_as_everything(pub, tmp_path):

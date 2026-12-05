@@ -61,7 +61,8 @@ STATE = 'state.json'
 FLAT = 'flat.png'
 TILEJSON = 'terrarium.json'
 URL = 'https://data.opengeofiction.net/dem/terrarium/{z}/{x}/{y}.png'
-ATTRIBUTION = '<a href="https://opengeofiction.net">OpenGeofiction</a>'
+COPYRIGHT = 'https://wiki.opengeofiction.net/index.php/OpenGeofiction:Copyright'
+ATTRIBUTION = f'© <a href="{COPYRIGHT}">OpenGeofiction contributors, CC BY-NC-SA 3.0</a>'
 STATE_VERSION = 1
 
 Tile = tuple[int, int, int]               # z, x, y
