@@ -194,7 +194,7 @@ def test_finer_than_z12_the_heights_are_smooth_not_blocks(app):
     sh, h = tile_heights(app, 14, x, y)
     assert sh.metres == pytest.approx(2 * t.HALF / 2 ** 14 / t.TILE)
     blocks_ = blocks(app, x, y)
-    # the ridge rises east in steps between cells; bilinear spreads each step
+    # the ridge rises east in steps between cells; the cubic spreads each step
     # over the pixels between the cells' centres instead of one jump
     step = np.abs(np.diff(blocks_, axis=1)).max()
     assert step > 0
@@ -224,6 +224,30 @@ def test_finer_than_z12_neighbouring_tiles_meet_without_a_seam(app):
     _, b = tile_heights(app, 14, x + 1, y)
     step = np.median(np.diff(a, axis=1))
     assert np.abs(b[:, 0] - a[:, -1] - step).max() < 0.05 * abs(step) + 1e-3
+
+
+def test_finer_than_z12_the_slope_has_no_kink_at_cell_edges(app, monkeypatch):
+    # a bowl curving in x, in a z12 tile of its own: the heights' second
+    # difference is even across the pixels, where bilinear's is nothing
+    # inside a cell and all at its edges - the streaks a hillshade drew
+    def bowl(self, z, x, y):
+        col = np.arange(t.TILE, dtype=np.float32) + x * t.TILE
+        return np.tile(200 + 0.02 * (col - (2 ** z) * t.TILE / 2 - 0.3) ** 2, (t.TILE, 1))
+    monkeypatch.setattr(A.Ground, 'tile', bowl)
+    xt, yt = tile_at(0.05, 0.5, 14)
+    _, h = tile_heights(app, 14, xt, yt)
+    d2 = np.diff(h[128].astype(np.float64), 2)
+    assert np.abs(d2 - np.median(d2)).max() < 0.25 * abs(np.median(d2))
+
+
+def test_finer_than_z12_a_cliff_does_not_ring(app, monkeypatch):
+    # a cubic overshoots at a step; held within the cells round it, it may not
+    def cliff(self, z, x, y):
+        col = np.arange(t.TILE) + x * t.TILE
+        return np.tile(np.where(col % 64 < 32, 10.0, 900.0).astype(np.float32), (t.TILE, 1))
+    monkeypatch.setattr(A.Ground, 'tile', cliff)
+    _, h = tile_heights(app, 14, *tile_at(10.5, 0.5, 14))
+    assert h.min() >= 10 and h.max() <= 900
 
 
 def test_z12_and_coarser_draw_z12s_cells_as_they_are(app):

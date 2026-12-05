@@ -12,7 +12,7 @@ request's, at most z12, decoded to heights and shaded and coloured by
 ``danu.surface.wms`` as the editor's Show in JOSM is. So the WMS shows the
 same zone joins and edges as the Terrarium tiles, from one resampling, and
 needs no overviews of its own. Finer than z12 - about the published DEM's
-1 arcsecond - z12's heights are interpolated bilinearly to the pixels and
+1 arcsecond - z12's heights are interpolated bicubically to the pixels and
 shaded there, so a zoomed-in map is smooth rather than z12's cells as
 blocks; the coast stays on z12's cell edges. Three layers:
 
@@ -54,6 +54,7 @@ URL = 'https://data.opengeofiction.net/dem/wms'
 ELEVATION = (0.0, 4000.0)
 CACHE = 'public, max-age=3600'
 ATTRIBUTION = ('OpenGeofiction contributors, CC BY-NC-SA 3.0', terrarium.COPYRIGHT)
+LAND_FLOOR = 0.01                # metres: a land pixel beside the sea stays land
 ZFACTOR = 2.0                    # the editor's hillshade
 _REASONS = {200: 'OK', 304: 'Not Modified', 400: 'Bad Request', 404: 'Not Found',
             405: 'Method Not Allowed', 503: 'Service Unavailable'}
@@ -117,11 +118,13 @@ class Ground:
         n = 2 ** z
         size = 2 * terrarium.HALF / n
         cell = size / terrarium.TILE
+        f = 2 ** max(0, min(MAX_TILE_Z - terrarium.Z, math.ceil(math.log2(cell / pixel) - 1e-9)))
+        halo = cell if f == 1 else 2 * cell      # the cubic takes two cells either side
         x0, y0, x1, y1 = bbox3857
-        tx0 = max(0, int(math.floor((x0 - cell + terrarium.HALF) / size)))
-        tx1 = min(n - 1, int(math.floor((x1 + cell + terrarium.HALF) / size)))
-        ty0 = max(0, int(math.floor((terrarium.HALF - y1 - cell) / size)))
-        ty1 = min(n - 1, int(math.floor((terrarium.HALF - y0 + cell) / size)))
+        tx0 = max(0, int(math.floor((x0 - halo + terrarium.HALF) / size)))
+        tx1 = min(n - 1, int(math.floor((x1 + halo + terrarium.HALF) / size)))
+        ty0 = max(0, int(math.floor((terrarium.HALF - y1 - halo) / size)))
+        ty1 = min(n - 1, int(math.floor((terrarium.HALF - y0 + halo) / size)))
         if tx1 < tx0 or ty1 < ty0:
             return None
         t = terrarium.TILE
@@ -136,7 +139,6 @@ class Ground:
         if not any_ground:
             return None
         gt = (-terrarium.HALF + tx0 * size, cell, 0.0, terrarium.HALF - ty0 * size, 0.0, -cell)
-        f = 2 ** max(0, min(MAX_TILE_Z - terrarium.Z, math.ceil(math.log2(cell / pixel) - 1e-9)))
         if f > 1:
             dem, gt = _finer(dem, gt, bbox3857, f)
         return shade.Shaded(dem=dem, shade=_hillshade(dem, gt), geotransform=gt, metres=gt[1])
@@ -144,11 +146,14 @@ class Ground:
 
 def _finer(dem: np.ndarray, gt: tuple, bbox3857, f: int) -> tuple[np.ndarray, tuple]:
     """z12's heights under a box asked finer than z12, ``f`` pixels to a
-    cell, bilinear between the cells' centres: nearest would draw each cell
-    as a flat block, and its hillshade as steps. The coast stays where z12
-    has it - a pixel in a sea cell keeps the sea's height, else bilinear
-    would carry the land half a cell out to sea. Cropped to the box and two
-    cells round it first, so the work is the box's at ``f``."""
+    cell, bicubic (Keys, a = -0.5) between the cells' centres: nearest would
+    draw each cell as a flat block and its hillshade as steps, and bilinear
+    leaves a kink at every cell edge that the hillshade draws as streaks.
+    Each pixel is held within the 2x2 cells round it, so the cubic's
+    overshoot cannot ring at a cliff. The coast stays where z12 has it - a
+    pixel in a sea cell keeps the sea's height, and one in a land cell stays
+    land. Cropped to the box and two cells round it first, so the work is
+    the box's at ``f``; the caller fetches two cells round the box."""
     cell = gt[1]
     x0, y0, x1, y1 = bbox3857
     rows, cols = dem.shape
@@ -156,20 +161,30 @@ def _finer(dem: np.ndarray, gt: tuple, bbox3857, f: int) -> tuple[np.ndarray, tu
     c1 = min(cols, int(math.floor((x1 - gt[0]) / cell)) + 3)
     r0 = max(0, int(math.floor((gt[3] - y1) / cell)) - 2)
     r1 = min(rows, int(math.floor((gt[3] - y0) / cell)) + 3)
-    dem = dem[r0:r1, c0:c1]
+    dem = dem[r0:r1, c0:c1].astype(np.float32)
 
     def axis(n):
-        s = np.clip((np.arange(n * f) + 0.5) / f - 0.5, 0, n - 1)
-        i0 = np.floor(s).astype(np.int64)
-        i1 = np.minimum(i0 + 1, n - 1)
-        return i0, i1, (s - i0).astype(np.float32)
-    ra, rb, wr = axis(dem.shape[0])
-    ca, cb, wc = axis(dem.shape[1])
-    top = dem[ra][:, ca] * (1 - wc) + dem[ra][:, cb] * wc
-    bottom = dem[rb][:, ca] * (1 - wc) + dem[rb][:, cb] * wc
-    fine = top * (1 - wr[:, None]) + bottom * wr[:, None]
+        """The four cells each fine pixel takes along one axis, clamped at
+        the ends, and their weights."""
+        s = (np.arange(n * f) + 0.5) / f - 0.5
+        i = np.floor(s).astype(np.int64)
+        u = (s - i).astype(np.float32)
+        idx = np.clip(i[:, None] + np.arange(-1, 3)[None, :], 0, n - 1)
+        w = np.stack([((-0.5 * u + 1.0) * u - 0.5) * u,
+                      (1.5 * u - 2.5) * u * u + 1.0,
+                      ((-1.5 * u + 2.0) * u + 0.5) * u,
+                      (0.5 * u - 0.5) * u * u], axis=1)
+        return idx, w
+    ri, rw = axis(dem.shape[0])
+    ci, cw = axis(dem.shape[1])
+    across = np.einsum('rck,ck->rc', dem[:, ci], cw)            # (rows, cols * f)
+    fine = np.einsum('rkc,rk->rc', across[ri], rw)              # (rows * f, cols * f)
+    lo = np.minimum.reduce([dem[ri[:, j]][:, ci[:, k]] for j in (1, 2) for k in (1, 2)])
+    hi = np.maximum.reduce([dem[ri[:, j]][:, ci[:, k]] for j in (1, 2) for k in (1, 2)])
+    fine = np.clip(fine, lo, hi)
     near = np.repeat(np.repeat(dem, f, axis=0), f, axis=1)
-    fine = np.where(near > 0, fine, near).astype(np.float32)
+    land = near > 0
+    fine = np.where(land, np.maximum(fine, LAND_FLOOR), near).astype(np.float32)
     return fine, (gt[0] + c0 * cell, cell / f, 0.0, gt[3] - r0 * cell, 0.0, -cell / f)
 
 
