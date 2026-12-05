@@ -38,6 +38,8 @@ def test_profile_imports_without_gdal():
     # the data drop's (#190): the service asks them on every upload
     imports_without_gdal('danu.core.territory')
     imports_without_gdal('danu.core.zones')
+    # the Terrarium tile maths (#397); GDAL only where tiles are read and written
+    imports_without_gdal('danu.surface.terrarium')
     if sys.platform != 'win32':          # the server's, and it locks with fcntl
         imports_without_gdal('danu.drop.app')
 
