@@ -94,6 +94,24 @@ def test_elevation_is_coloured_over_one_fixed_range(app):
     assert np.abs(ca - cb).max() <= 12
 
 
+def test_elevation_is_stretched_by_the_square_root(app):
+    # 1500 m of 0-6000 is half way up the ramp; sea stays clear, relief unchanged
+    from danu.surface.ramp import RAMPS
+    dem = np.array([[0.0, 1500.0, 6000.0, -5.0, 0.5]], np.float32)
+    sh = A.shade.Shaded(dem=dem, shade=np.full(dem.shape, 180, np.uint8),
+                        geotransform=(0, 1, 0, 0, 0, -1), metres=1.0)
+    pos = A._sqrt_stretch(sh, (0.0, 6000.0)).dem
+    assert pos[0, 1] == pytest.approx(0.5) and pos[0, 2] == pytest.approx(1.0)
+    assert pos[0, 0] <= 0 and pos[0, 3] <= 0 and pos[0, 4] > 0
+    ramp = RAMPS['spectral']().rescaled(0.0, 1.0)
+    want = ramp.rgba(np.array([[0.5]], np.float32))[0, 0, :3].astype(int)
+    got = A.shade.compose(A._sqrt_stretch(sh, (0.0, 6000.0)), RAMPS['spectral'](), None, 'relief',
+                          stretch=(0.0, 1.0))
+    assert np.abs(got[0, 1, :3].astype(int) - want).max() <= 1
+    assert got[0, 0, 3] == 0 and got[0, 3, 3] == 0 and got[0, 4, 3] == 255
+    assert sh.dem[0, 1] == 1500                 # the layer's own copy; relief's heights untouched
+
+
 def test_the_zoom_drawn_matches_the_request(app, monkeypatch):
     asked = []
     real = A.Ground.tile

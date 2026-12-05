@@ -17,8 +17,10 @@ shaded there, so a zoomed-in map is smooth rather than z12's cells as
 blocks; the coast stays on z12's cell edges. Three layers:
 
 - ``relief``: shaded relief in the topo tiles' hypsometric ramp;
-- ``elevation``: the spectral ramp over ``WMS_ELEVATION`` (lo,hi metres),
-  one fixed range so a colour means the same height on every tile;
+- ``elevation``: the spectral ramp over ``WMS_ELEVATION`` (lo,hi metres,
+  0-6000), stretched by the square root (``_sqrt_stretch``): one fixed
+  range so a colour means the same height on every tile, with more of the
+  ramp given to the low ground most land is;
 - ``slope``: the ground's slope.
 
 Sea and ground no zone covers are clear.
@@ -37,7 +39,7 @@ import math
 import os
 import urllib.parse
 from collections import OrderedDict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -51,7 +53,7 @@ LAYERS = {
 }
 MAX_TILE_Z = 16
 URL = 'https://data.opengeofiction.net/dem/wms'
-ELEVATION = (0.0, 4000.0)
+ELEVATION = (0.0, 6000.0)
 CACHE = 'public, max-age=3600'
 ATTRIBUTION = ('OpenGeofiction contributors, CC BY-NC-SA 3.0', terrarium.COPYRIGHT)
 LAND_FLOOR = 0.01                # metres: a land pixel beside the sea stays land
@@ -199,6 +201,20 @@ def _hillshade(dem: np.ndarray, gt: tuple) -> np.ndarray:
     return out.GetRasterBand(1).ReadAsArray().astype(np.uint8)
 
 
+def _sqrt_stretch(shaded: shade.Shaded, elevation) -> shade.Shaded:
+    """The heights as where on the elevation ramp they fall, 0-1: the
+    square root of how far up ``elevation`` (lo, hi) each is. Half of OGF's
+    land is under 200 m and a twentieth over 1650 m, so a linear ramp over
+    the mountains leaves most zones one colour; by the root, 1500 m of 6000
+    is half way. Sea stays sea (the layer is clear at 0 and below) and land
+    stays land, however near lo."""
+    lo, hi = elevation
+    h = shaded.dem
+    pos = np.sqrt(np.clip((h - lo) / (hi - lo), 0.0, 1.0))
+    pos = np.where(h > 0, np.maximum(pos, 1e-6), h).astype(np.float32)
+    return replace(shaded, dem=pos)
+
+
 def _to_3857(bbox, srs: str):
     if srs != 'EPSG:4326':
         return bbox
@@ -287,7 +303,9 @@ class WmsApp:
                 body = self._blank[(width, height)] = wms.png(np.zeros((height, width, 4), np.uint8))
         else:
             style = LAYERS[layer][1]
-            stretch = self.config.elevation if layer == 'elevation' else None
+            stretch = None
+            if layer == 'elevation':
+                shaded, stretch = _sqrt_stretch(shaded, self.config.elevation), (0.0, 1.0)
             body = wms.png(wms.render(shaded, style, stretch, bbox, width, height, srs))
         return 200, {**headers, 'Content-Type': 'image/png'}, body
 
