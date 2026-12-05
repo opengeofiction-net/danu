@@ -448,11 +448,13 @@ class SelectionPanel(QDockWidget):
         self.spot_kind.activated.connect(self._kind_chosen)
         self.spot_kind_label = QLabel('Kind')
         form.addRow(self.spot_kind_label, self.spot_kind)
-        # a landform's kind (#191): any made any other - a ridge an arete
+        # a landform's kind (#191): any made any other - a ridge an arete;
+        # a contour any landform, and one with a height a contour (R55)
         self.landform_kind = QComboBox()
         for value in LANDFORM_TOOL_KINDS:
             self.landform_kind.addItem(value.replace('_', ' ').capitalize(), value)
-        self.landform_kind.setToolTip('What this landform is: any kind may be made any other')
+        self.landform_kind.setToolTip('What this line is: a contour may be made any landform, any landform '
+                                      'any other, and a cliff or a flat area with a height a contour')
         self.landform_kind.activated.connect(self._landform_chosen)
         self.landform_kind_label = QLabel('Kind')
         form.addRow(self.landform_kind_label, self.landform_kind)
@@ -633,11 +635,19 @@ class SelectionPanel(QDockWidget):
         feature = (None if sel is None or self.editor.picked else sel.relation if sel.relation is not None
                    else sel.way if not sel.spot else None)
         lf = landform_kind(feature.tags) if feature is not None else None
-        self.landform_kind.setVisible(lf is not None)
-        self.landform_kind_label.setVisible(lf is not None)
+        # a contour may be made any landform, and a landform way with one
+        # height a contour again (R55)
+        contour = self.editor.selected_contour() is not None
+        to_contour = contour or (lf is not None and sel.relation is None and feature.ele is not None)
+        self.landform_kind.setVisible(lf is not None or contour)
+        self.landform_kind_label.setVisible(lf is not None or contour)
         while self.landform_kind.count() > len(LANDFORM_TOOL_KINDS):
             self.landform_kind.removeItem(self.landform_kind.count() - 1)
-        if lf is not None:
+        if to_contour:
+            self.landform_kind.addItem('Contour', 'contour')
+        if contour:
+            self.landform_kind.setCurrentIndex(self.landform_kind.findData('contour'))
+        elif lf is not None:
             kind = feature.tags.get('natural')
             i = self.landform_kind.findData(kind)
             if i < 0:
