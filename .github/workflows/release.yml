@@ -168,6 +168,27 @@ jobs:
           print('data drop', json.load(urllib.request.urlopen('http://127.0.0.1:8337/')))
           PY
           kill "$(cat /tmp/drop/pid)"
+          # danu-wms the same way: with no pyramid yet, capabilities and a 503
+          PUBROOT=/tmp/drop/publish gunicorn --config python:danu.drop.gunicorn \
+            --bind 127.0.0.1:8338 --daemon --pid /tmp/drop/wms.pid \
+            'danu.wms.app:create()'
+          python3 - <<'PY'
+          import time, urllib.error, urllib.request
+          for _ in range(30):
+              try:
+                  caps = urllib.request.urlopen('http://127.0.0.1:8338/?SERVICE=WMS&REQUEST=GetCapabilities').read()
+                  break
+              except OSError:
+                  time.sleep(1)
+          assert b'<Name>relief</Name>' in caps, caps[:500]
+          try:
+              urllib.request.urlopen('http://127.0.0.1:8338/tiles/relief/0/0/0.png')
+              raise AssertionError('a tile with no pyramid')
+          except urllib.error.HTTPError as e:
+              assert e.code == 503, e.code
+          print('danu-wms answers')
+          PY
+          kill "$(cat /tmp/drop/wms.pid)"
           mkdir -p /tmp/h
           HOME=/tmp/h QT_QPA_PLATFORM=offscreen danu > /tmp/editor.txt 2>&1 &
           t=0

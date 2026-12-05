@@ -1,0 +1,35 @@
+#
+#  Systemd service file for the published ground as a WMS and XYZ tiles
+#  (#397), run by gunicorn - see Admin:Elevation process
+#
+#  Installed and not enabled: it is enabled once nginx on
+#  data.opengeofiction.net is pointed at it. WMS_BIND is where it listens; the
+#  VPN address nginx reaches it on, in danu.conf.
+#
+
+[Unit]
+Description=OpenGeofiction elevation WMS: the published ground, shaded
+After=network-online.target
+Wants=network-online.target
+RequiresMountsFor=/var/lib/danu
+
+[Service]
+Environment=WMS_BIND=127.0.0.1:8338
+# defaults the operator can change without editing the unit; absent is fine.
+# Its values win over Environment= above
+EnvironmentFile=-/etc/danu/danu.conf
+User=ogf
+Group=ogf
+# A request renders in tens of milliseconds and nginx on api caches the
+# answers; four workers, each holding up to 64 MB of decoded tiles. The access
+# log's format is the drop's: the client's address, which nginx passes on
+ExecStart=/usr/bin/gunicorn --config python:danu.drop.gunicorn --bind ${WMS_BIND} --workers 4 \
+	--timeout 60 --access-logfile - danu.wms.app:create()
+Restart=on-failure
+# yields to danu-build and util's other jobs; four cores at most, even if
+# --workers is raised
+Nice=10
+CPUQuota=400%
+
+[Install]
+WantedBy=multi-user.target
