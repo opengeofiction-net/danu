@@ -33,8 +33,10 @@ Ground nobody has drawn yet starts with **File › New blank square…**, or
 **New…** on the start page: the square offered is the one in the middle of
 the map, and it goes into its zone's folder, where Import puts the zone - or,
 if the server has the square already, the zone is imported and the square
-opened. A square in no zone asks for a folder. **Help › Start page** brings the start
-page back over whatever is open.
+opened. That holds with another zone open too: a square outside it goes to
+its own zone, not the one open. A square in no zone - a test square, say -
+asks for a folder: make one of its own, outside the zones. **Help › Start
+page** brings the start page back over whatever is open.
 
 ## 4. Draw
 

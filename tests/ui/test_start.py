@@ -269,6 +269,36 @@ def test_a_new_square_in_no_zone_asks_the_directory_from_the_import_root_made_fi
     assert 'in no zone' in drop.statusBar().currentMessage()
 
 
+def test_a_new_square_outside_the_zone_open_is_asked_of_the_drop_not_put_in_it(drop, qtbot, tmp_path, monkeypatch):
+    """With gobras open, N13W113 - thousands of km off, in no zone - was
+    written into gobras. Outside its kept rectangles it is asked of the drop,
+    and in no zone the mapper chooses a directory of its own, where it opens;
+    a square inside gobras still goes into it."""
+    from danu.core import mirror
+    drop.ask_text = lambda title, label, text: ('N20E087', True)
+    with qtbot.waitSignal(drop.loader.finished, timeout=15000):
+        drop.new_blank_square()
+    gobras = drop.settings.import_root / 'gobras'
+    mirror.write_extent(gobras, 'gobras', ['N20E086-N20E089'])
+    own = tmp_path / 'test-squares'
+    own.mkdir()
+    titles = []
+    monkeypatch.setattr('danu.ui.app.QFileDialog.getExistingDirectory',
+                        lambda *a: (titles.append(a[1]), str(own))[1])
+    drop.ask_text = lambda title, label, text: ('N13W113', True)
+    with qtbot.waitSignal(drop.loader.finished, timeout=15000):
+        drop.new_blank_square()
+    assert not list(gobras.glob('N13W113*')), 'not into the zone open'
+    assert (own / 'N13W113.osm.xz').exists() and 'in no zone' in titles[0]
+    assert drop.zone_dir == own and drop.working_set.centre == SquareName(-113, 13)
+    with qtbot.waitSignal(drop.loader.finished, timeout=15000):
+        drop.open_working_set(gobras, SquareName(87, 20))
+    drop.ask_text = lambda title, label, text: ('N20E088', True)
+    with qtbot.waitSignal(drop.loader.finished, timeout=15000):
+        drop.new_blank_square()
+    assert (gobras / 'N20E088.osm.xz').exists() and len(titles) == 1, 'inside it: written there, nothing asked'
+
+
 def test_the_zones_map_is_the_way_in_the_card_put_away(bare):
     """#190: step 2 puts the card away, brings the Zones panel in front, and
     the card does not come back over the map the mapper is looking at."""
