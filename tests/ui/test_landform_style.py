@@ -269,7 +269,7 @@ def test_a_contour_is_made_a_landform_in_the_panel_and_back(window):
     select(w, sq, way)
     p.refresh()
     assert not p.landform_kind.isHidden() and p.landform_kind.currentData() == 'contour'
-    assert p.kind.isHidden() and p.kind_label.isHidden(), 'What would say Contour again'
+    assert p.kind.isHidden(), 'What is the box, not a label beside it'
     steps = len(w.editor.history._done)
     p.landform_kind.setCurrentIndex(p.landform_kind.findData('ridge'))
     p.landform_kind.activated.emit(p.landform_kind.currentIndex())
@@ -292,9 +292,9 @@ def test_a_contour_is_made_a_landform_in_the_panel_and_back(window):
     assert way.tags == {'ele': '70'} and way.refs == refs, 'the turn is undone with the retag, one step'
 
 
-def test_what_is_shown_only_when_the_kind_box_does_not_say_it(window):
-    """A ridge's What is its Kind, so hidden; a point on it is not the ridge,
-    so What says so beside the ridge's Kind."""
+def test_what_is_the_kind_box_or_a_label(window):
+    """What is one row: a ridge's is its kind's box, which makes it another;
+    a point on it is not the ridge, so What says so in words, with no box."""
     from danu.ui.tools import Selection
     w = window
     sq = imported(w)
@@ -304,4 +304,4 @@ def test_what_is_shown_only_when_the_kind_box_does_not_say_it(window):
     assert p.kind.isHidden() and not p.landform_kind.isHidden()
     w.editor.selection = Selection(sq, sq.ways[201], node=sq.ways[201].refs[1])
     p.refresh()
-    assert not p.kind.isHidden() and p.kind.text() == 'point on a ridge'
+    assert not p.kind.isHidden() and p.kind.text() == 'point on a ridge' and p.landform_kind.isHidden()
