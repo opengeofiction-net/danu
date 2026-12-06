@@ -151,6 +151,12 @@ def votes(s: _Square, way) -> tuple[int, int]:
     return back, right
 
 
+def square_votes(square, way) -> tuple[int, int]:
+    """``votes`` of a way against the other contours of its square - which
+    way round a contour made a cliff should run (R55)."""
+    return votes(_Square(square), way)
+
+
 def crossings(s: _Square, way) -> int:
     pts = s.points(way)
     if pts is None:

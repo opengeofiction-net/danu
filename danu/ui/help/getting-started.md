@@ -149,8 +149,12 @@ sinkholes are spot heights, a saddle read as a pass.
   spot heights into the open squares, in one step. Few have a height there:
   they arrive to be given one.
 - **D** draws a landform of the kind chosen in Edit › Landforms › Draw as;
-  it is edited as a contour is. A landform's **Kind** in the Selected panel
-  makes it any other.
+  it is edited as a contour is. A landform's **What** in the Selected panel
+  makes it any other, and a contour's makes it a landform: a cliff keeps
+  the contour's elevation as its top, turned so its low side is the lower
+  contours'; a closed contour made a dry lake or a plateau keeps it as its
+  level; a ridge or a valley drops it, for **G** to grade. A cliff or a flat
+  area with an elevation is made a contour again the same way.
 - **G** grades a ridge or a valley from the contours it crosses, putting a
   point at each crossing; **L** sets a level at a point of it. **F**
   flattens a dry lake or a plateau as a lake.

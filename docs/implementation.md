@@ -7115,6 +7115,24 @@ a cliff in again when its way is edited.
 A cliff with no `ele` or no `height` burns no line of its own, and is still
 a wall - below.
 
+## A contour made a landform (R55)
+
+The Selected panel's What is a box of kinds for a landform and a spot height,
+in place of the label; for a contour too, as Contour, and for a landform way
+with an `ele`, Contour among its kinds. A point on a ridge keeps the label. `edits.contour_landform`
+retags the way, one step, other tags kept; the contour's `ele` goes where the
+kind has a place for it. A cliff or an earth bank keeps it as its top's
+(R51), and is turned round in the same step when the contours beside it -
+`checks.landforms.square_votes`, R56's rays - say its right is the high
+side, so a contour drawn either way becomes a cliff the right way round. A
+dry lake or a plateau keeps it as its level (R50), and an open contour is
+refused one. A ridge, an arete, a valley, a gully or a gorge drops it: one
+height along a crest or a floor says nothing, and G grades it. Made a
+contour again, a landform loses `natural` and a cliff's `height`; one with
+no `ele`, or a flat area's relation, is refused. Only the way selected is
+retagged: a contour that runs on into the next square keeps that square's
+part.
+
 ## Landforms imported from the main map (#191)
 
 Edit › Landforms › Import (Ctrl+Alt+Shift+I) brings the main map's landforms

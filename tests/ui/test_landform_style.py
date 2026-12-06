@@ -168,7 +168,7 @@ def test_a_cliff_is_reversed_and_its_teeth_turn_with_it(window):
 def test_a_landforms_kind_is_changed_to_any_other(window):
     """The panel's Kind for a landform: a ridge made an arete, restyled, one
     step; a cliff a ridge, its other tags kept; a dry lake's relation a
-    plateau. A contour has no Kind."""
+    plateau."""
     w = window
     sq = imported(w)
     p = w.selection_panel
@@ -240,3 +240,68 @@ def test_a_peak_with_no_height_is_drawn_hollow_picked_and_given_one(window):
     assert c.spots[(NORTH, -911)].kind == 'peak' and (NORTH, -911) not in c.bare_spots
     w.editor.undo()
     assert (NORTH, -911) in c.bare_spots and (NORTH, -911) not in c.spots
+
+
+TEN = SquareName(126, -24)
+
+
+def _contour(w, sq, ele, lat, west=False):
+    from danu.core import edits
+    alloc = w.editor.history.alloc(sq)
+    ends = [(126.4, lat), (126.2, lat)] if west else [(126.2, lat), (126.4, lat)]
+    cmd = edits.AddWay(alloc.take(), [alloc.take(), alloc.take()], ends, {'ele': str(ele)})
+    w.editor.do(sq, cmd)
+    return sq.ways[cmd.way_id]
+
+
+def test_a_contour_is_made_a_landform_in_the_panel_and_back(window):
+    """R55: a contour's Kind is Contour, and choosing a ridge makes it one,
+    its elevation gone, one step; a cliff keeps it as its top's, turned so
+    the contours beside it put its low side on its right; Contour makes the
+    cliff a contour again."""
+    w = window
+    sq = w.working_set.squares[TEN]
+    p = w.selection_panel
+    _contour(w, sq, 60, -23.300, west=True)
+    way = _contour(w, sq, 70, -23.298, west=True)
+    _contour(w, sq, 80, -23.296, west=True)
+    refs = list(way.refs)
+    select(w, sq, way)
+    p.refresh()
+    assert not p.landform_kind.isHidden() and p.landform_kind.currentData() == 'contour'
+    assert p.kind.isHidden(), 'What is the box, not a label beside it'
+    steps = len(w.editor.history._done)
+    p.landform_kind.setCurrentIndex(p.landform_kind.findData('ridge'))
+    p.landform_kind.activated.emit(p.landform_kind.currentIndex())
+    assert way.tags == {'natural': 'ridge'} and len(w.editor.history._done) == steps + 1
+    assert w.contours.water[(TEN, way.id)].landform == 'ridge'
+    assert 'the 70 m contour made a ridge' in w.statusBar().currentMessage()
+    w.editor.undo()
+    assert way.tags == {'ele': '70'} and (TEN, way.id) not in w.contours.water
+    select(w, sq, way)
+    assert w.editor.set_landform('cliff')
+    assert way.tags == {'ele': '70', 'natural': 'cliff'} and way.refs == refs[::-1]
+    assert 'turned so its low side is on its right' in w.statusBar().currentMessage()
+    p.refresh()
+    assert p.landform_kind.currentData() == 'cliff' and p.landform_kind.findData('contour') >= 0
+    assert p.kind.isHidden()
+    assert w.editor.set_landform('contour')
+    assert way.tags == {'ele': '70'}
+    w.editor.undo()
+    w.editor.undo()
+    assert way.tags == {'ele': '70'} and way.refs == refs, 'the turn is undone with the retag, one step'
+
+
+def test_what_is_the_kind_box_or_a_label(window):
+    """What is one row: a ridge's is its kind's box, which makes it another;
+    a point on it is not the ridge, so What says so in words, with no box."""
+    from danu.ui.tools import Selection
+    w = window
+    sq = imported(w)
+    p = w.selection_panel
+    select(w, sq, sq.ways[201])
+    p.refresh()
+    assert p.kind.isHidden() and not p.landform_kind.isHidden()
+    w.editor.selection = Selection(sq, sq.ways[201], node=sq.ways[201].refs[1])
+    p.refresh()
+    assert not p.kind.isHidden() and p.kind.text() == 'point on a ridge' and p.landform_kind.isHidden()

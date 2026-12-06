@@ -425,7 +425,11 @@ class SelectionPanel(QDockWidget):
             label.setContextMenuPolicy(Qt.ContextMenuPolicy.ActionsContextMenu)
             label.addActions(actions)
         self.settings = getattr(parent, 'settings', None)
-        form.addRow('What', self.kind)
+        what = QWidget()                 # the label, or the kind's box below put in its place
+        what_row = QHBoxLayout(what)
+        what_row.setContentsMargins(0, 0, 0, 0)
+        what_row.addWidget(self.kind)
+        form.addRow('What', what)
         form.addRow('Name', self.name)
         form.addRow('Elevation', unit(self.ele))
         form.addRow('', self.why)
@@ -446,16 +450,18 @@ class SelectionPanel(QDockWidget):
         self.spot_kind.setToolTip('What the surface reads this spot height as: a summit, the top of a '
                                   'pass between two valleys, or a pit')
         self.spot_kind.activated.connect(self._kind_chosen)
-        self.spot_kind_label = QLabel('Kind')
-        form.addRow(self.spot_kind_label, self.spot_kind)
-        # a landform's kind (#191): any made any other - a ridge an arete
+        what_row.addWidget(self.spot_kind)
+        # a landform's kind (#191): any made any other - a ridge an arete;
+        # a contour any landform, and one with a height a contour (R55)
         self.landform_kind = QComboBox()
         for value in LANDFORM_TOOL_KINDS:
             self.landform_kind.addItem(value.replace('_', ' ').capitalize(), value)
-        self.landform_kind.setToolTip('What this landform is: any kind may be made any other')
+        self.landform_kind.setToolTip('What this line is: a contour may be made any landform, any landform '
+                                      'any other, and a cliff or a flat area with a height a contour')
         self.landform_kind.activated.connect(self._landform_chosen)
-        self.landform_kind_label = QLabel('Kind')
-        form.addRow(self.landform_kind_label, self.landform_kind)
+        what_row.addWidget(self.landform_kind)
+        self.spot_kind.hide()
+        self.landform_kind.hide()
         form.addRow('Where', self.where)
         form.addRow('Tags', self.tags)
         # what a lasso picks (#201): everything, or nodes on contours at the
@@ -618,7 +624,6 @@ class SelectionPanel(QDockWidget):
         node = (sel.square.nodes.get(sel.node) if sel is not None and sel.spot and not self.editor.picked
                 else None)
         self.spot_kind.setVisible(node is not None)
-        self.spot_kind_label.setVisible(node is not None)
         while self.spot_kind.count() > len(SPOT_KINDS):
             self.spot_kind.removeItem(self.spot_kind.count() - 1)
         if node is not None:
@@ -633,17 +638,26 @@ class SelectionPanel(QDockWidget):
         feature = (None if sel is None or self.editor.picked else sel.relation if sel.relation is not None
                    else sel.way if not sel.spot else None)
         lf = landform_kind(feature.tags) if feature is not None else None
-        self.landform_kind.setVisible(lf is not None)
-        self.landform_kind_label.setVisible(lf is not None)
+        # a contour may be made any landform, and a landform way with one
+        # height a contour again (R55)
+        contour = self.editor.selected_contour() is not None
+        to_contour = contour or (lf is not None and sel.relation is None and feature.ele is not None)
+        # a point on a ridge is not the ridge: What says so, in words
+        self.landform_kind.setVisible((lf is not None or contour) and not info.kind.startswith('point on'))
         while self.landform_kind.count() > len(LANDFORM_TOOL_KINDS):
             self.landform_kind.removeItem(self.landform_kind.count() - 1)
-        if lf is not None:
+        if to_contour:
+            self.landform_kind.addItem('Contour', 'contour')
+        if contour:
+            self.landform_kind.setCurrentIndex(self.landform_kind.findData('contour'))
+        elif lf is not None:
             kind = feature.tags.get('natural')
             i = self.landform_kind.findData(kind)
             if i < 0:
                 self.landform_kind.addItem(kind.replace('_', ' '), kind)
                 i = self.landform_kind.count() - 1
             self.landform_kind.setCurrentIndex(i)
+        self.kind.setVisible(self.spot_kind.isHidden() and self.landform_kind.isHidden())
         water = sel is not None and (
             (sel.relation is not None and water_tags(sel.relation.tags))
             or (sel.relation is None and sel.way is not None
