@@ -425,7 +425,10 @@ class SelectionPanel(QDockWidget):
             label.setContextMenuPolicy(Qt.ContextMenuPolicy.ActionsContextMenu)
             label.addActions(actions)
         self.settings = getattr(parent, 'settings', None)
-        form.addRow('What', self.kind)
+        # hidden when the Kind box below says the same - a contour, a ridge -
+        # and not for a point on a ridge, which the box does not say
+        self.kind_label = QLabel('What')
+        form.addRow(self.kind_label, self.kind)
         form.addRow('Name', self.name)
         form.addRow('Elevation', unit(self.ele))
         form.addRow('', self.why)
@@ -654,6 +657,10 @@ class SelectionPanel(QDockWidget):
                 self.landform_kind.addItem(kind.replace('_', ' '), kind)
                 i = self.landform_kind.count() - 1
             self.landform_kind.setCurrentIndex(i)
+        said = (not self.landform_kind.isHidden()
+                and self.landform_kind.currentText().lower() == info.kind.lower())
+        self.kind.setVisible(not said)
+        self.kind_label.setVisible(not said)
         water = sel is not None and (
             (sel.relation is not None and water_tags(sel.relation.tags))
             or (sel.relation is None and sel.way is not None
