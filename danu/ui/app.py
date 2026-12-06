@@ -1141,7 +1141,12 @@ class MainWindow(QMainWindow):
         Import and Upload find it - or, the drop holding it already, the zone
         is imported rather than a blank written over it. In no zone, or the
         drop not reached, the zone's directory is asked for, from the import
-        root - made first, or the dialog starts somewhere of the system's."""
+        root - made first, or the dialog starts somewhere of the system's.
+
+        With a zone open, a square outside it - by the rectangles kept beside
+        an imported zone - is asked of the drop as with nothing open, not
+        written into the open zone thousands of km from it. A folder with no
+        rectangles kept says nothing of what is outside, and takes it."""
         ws = self.working_set
         if ws is None:
             if self._pending is not None:
@@ -1166,8 +1171,13 @@ class MainWindow(QMainWindow):
             zone_dir = self.zone_dir
             default = next((str(n) for n, s in ws.squares.items() if not s.present), str(ws.centre))
         name = self._ask_square_name(default)
-        if name is not None:
-            self._write_blank(zone_dir, name)
+        if name is None:
+            return
+        cells = mirror.extent(zone_dir)
+        if cells is not None and name not in cells:
+            self._new_in_its_zone(name, outside=zone_dir.name)
+            return
+        self._write_blank(zone_dir, name)
 
     def _ask_square_name(self, default: str) -> SquareName | None:
         text, ok = self.ask_text('New blank square', 'Square (e.g. N20E087):', default)
@@ -1179,10 +1189,12 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, 'Danu', str(e))
             return None
 
-    def _new_in_its_zone(self, name: SquareName) -> None:
-        """Nothing open: the drop asked which zone the new square is in."""
+    def _new_in_its_zone(self, name: SquareName, outside: str | None = None) -> None:
+        """Nothing open, or the square ``outside`` the zone open: the drop
+        asked which zone the new square is in."""
         api, token = self.settings.url('drop/url'), self.settings.token
-        self.statusBar().showMessage(f'asking the drop which zone {name} is in…')
+        self.statusBar().showMessage((f'{name} is outside {outside} - ' if outside else '')
+                                     + f'asking the drop which zone {name} is in…')
 
         def answered(info):
             if info.ok and info.body.get('zone'):
@@ -1194,10 +1206,11 @@ class MainWindow(QMainWindow):
                 zone_dir.mkdir(parents=True, exist_ok=True)
                 self._write_blank(zone_dir, name)
                 return
-            if info.status == 404 and 'square' in info.body:
+            no_zone = info.status == 404 and 'square' in info.body
+            if no_zone:
                 self.statusBar().showMessage(f'{name} is in no zone, so it can\'t be uploaded yet - '
-                                             'choose a directory for it')
-            self._new_asking_the_directory(name)
+                                             'choose or make a directory for it, outside the zones')
+            self._new_asking_the_directory(name, no_zone)
 
         def unreached(_why):
             self._new_asking_the_directory(name)
@@ -1220,13 +1233,15 @@ class MainWindow(QMainWindow):
         self._extent_job = Job(lambda: dropclient.zones(api), answered, lambda _why: None)
         self._drop_runner(self._extent_job)
 
-    def _new_asking_the_directory(self, name: SquareName) -> None:
+    def _new_asking_the_directory(self, name: SquareName, no_zone: bool = False) -> None:
         root = self.settings.squares_root or self.settings.import_root
         try:
             root.mkdir(parents=True, exist_ok=True)
         except OSError:
             pass
-        chosen = QFileDialog.getExistingDirectory(self, "The zone's directory, for the new square", str(root))
+        title = (f'{name} is in no zone: a directory of its own, outside the zones' if no_zone
+                 else f"The zone's directory, for {name}")
+        chosen = QFileDialog.getExistingDirectory(self, title, str(root))
         if chosen:
             self._write_blank(Path(chosen), name)
 
@@ -1258,7 +1273,9 @@ class MainWindow(QMainWindow):
             return
         make_square.write_square(path, name.lon, name.lat, save.FRAME_NOTE)
         self.statusBar().showMessage(f'wrote {path.name}')
-        if ws is None:
+        if ws is None or Path(zone_dir) != Path(self.zone_dir or ''):
+            # nothing open, or a square of another zone, or of none: opened
+            # where it was written
             self.open_working_set(zone_dir, name, self.settings.size)
         else:
             self.open_working_set(zone_dir, ws.centre, ws.size)
