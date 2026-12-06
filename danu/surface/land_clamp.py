@@ -101,7 +101,8 @@ def temp_raster(path, cols, rows, gt, proj, dtype=gdal.GDT_Byte):
     return ds
 
 
-def clamp(dem_path, cont_path, out_path, water_path=None, log=None, params=None, dry_path=None):
+def clamp(dem_path, cont_path, out_path, water_path=None, log=None, params=None, dry_path=None,
+          plate=False, lake_path=None):
     """The interpolated raster made publishable: sea to exactly zero, land
     never zero, the burned constraints back untouched. Returns (regions kept
     as sea, regions found, sea cells, land cells at 1..9 m, cells the water
@@ -110,7 +111,14 @@ def clamp(dem_path, cont_path, out_path, water_path=None, log=None, params=None,
     ``dry_path``, given, is ground the rings of water held at sea level say is
     dry (``sea_mask.lake_seeds``): land, whatever it joins up with. Without
     it, low ground outside roantra's inland sea that reached the edge of a
-    working set flooded as sea."""
+    working set flooded as sea.
+
+    ``plate``: the surface is isofill's thin plate with the contour lines,
+    which holds a contour cell at its line's level carried to the cell's
+    centre rather than at the level (#408). Those cells keep the plate's
+    value; what goes back is a contour drawn at zero, and every burned cell
+    inside a lake (``lake_path``, the lakes burned on this grid), whose
+    shore the plate may have moved below the water."""
     say = log if log is not None else (lambda *a: None)
     dem_ds, dem_band = open_band(dem_path)
     cont_ds, cont_band = open_band(cont_path)
@@ -212,6 +220,9 @@ def clamp(dem_path, cont_path, out_path, water_path=None, log=None, params=None,
         dry_ds, dry_band = open_band(dry_path)
 
     sea_ds, sea_band = open_band(sea_path)
+    lake_ds = lake_band = None
+    if plate and lake_path:
+        lake_ds, lake_band = open_band(lake_path)
 
     # LERC_ZSTD, not DEFLATE. LERC is made for elevation rasters and takes a
     # stated maximum error, so it can be told how much precision is wanted
@@ -260,14 +271,20 @@ def clamp(dem_path, cont_path, out_path, water_path=None, log=None, params=None,
         # anything the squares burned is authoritative and goes back untouched,
         # so a contour or a coastline drawn at zero stays at zero
         burned = c != NODATA
-        d[burned] = c[burned]
+        if plate:
+            back = burned & (c == 0)
+            if lake_band is not None:
+                back |= burned & lake_band.ReadAsArray(0, y, cols, h).astype(bool)
+            d[back] = c[back]
+        else:
+            d[burned] = c[burned]
 
         out_band.WriteArray(d, 0, y)
         n_sea += int((d == 0).sum())
         n_low += int(((d > 0) & (d < 10)).sum())   # 1 m exactly, up to 10
 
     out_band.FlushCache()
-    out_ds = sea_ds = water_ds = dry_ds = None
+    out_ds = sea_ds = water_ds = dry_ds = lake_ds = None
     for p in (cand_path, sea_path):
         os.unlink(p)
 

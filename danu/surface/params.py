@@ -45,6 +45,11 @@ class Params:
     dem_compress: str
     dem_max_z_error: float
     dem_zstd_level: int
+    plate: bool
+    plate_tension: float
+    plate_band_metres: float
+    plate_kink: float
+    plate_steps: int
 
     @property
     def res(self) -> float:
@@ -59,6 +64,12 @@ class Params:
         1 arcsecond as 60 cells. Beyond it a cell has no elevation information of
         its own and takes what the second pass carries in."""
         return max(1, round(self.fill_metres / (self.arcsec * 30.87)))
+
+    @property
+    def plate_band(self) -> int:
+        """The plate's band in cells, from metres as the radius is: 240 m is
+        8 cells at 1 arcsecond and 3 at 3."""
+        return max(1, round(self.plate_band_metres / (self.arcsec * 30.87)))
 
     def with_arcsec(self, arcsec: float) -> 'Params':
         """The resolution is the one parameter a caller passes rather than
@@ -97,6 +108,11 @@ def load(path: Path | None = None) -> Params:
         dem_compress=str(_require(d, 'publish', 'dem_compress')),
         dem_max_z_error=float(_require(d, 'publish', 'dem_max_z_error')),
         dem_zstd_level=int(_require(d, 'publish', 'dem_zstd_level')),
+        plate=bool(_require(d, 'plate', 'on')),
+        plate_tension=float(_require(d, 'plate', 'tension')),
+        plate_band_metres=float(_require(d, 'plate', 'band_metres')),
+        plate_kink=float(_require(d, 'plate', 'kink_metres')),
+        plate_steps=int(_require(d, 'plate', 'steps')),
     )
 
 

@@ -33,7 +33,7 @@ from .params import Params
 
 # the isofill this module speaks to; extern/isofill's src/isofill.h says the
 # same, and a test holds the two equal
-EXPECTED_VERSION = '0.16.1'
+EXPECTED_VERSION = '0.17.0'
 NO_ELEV = -32768                     # ISOFILL_NO_ELEV in isofill.h
 LIB_NAMES = ('libisofill.dll',) if sys.platform == 'win32' else ('libisofill.so',)
 
@@ -43,15 +43,58 @@ class IsofillError(RuntimeError):
 
 
 class _Params(ctypes.Structure):
+    """isofill_params, every field: isofill_params_default writes them all,
+    so a structure short of the library's is memory it does not own."""
     _fields_ = [('radius', ctypes.c_int), ('barrier', ctypes.c_int),
                 ('grad_min', ctypes.c_double), ('pass2', ctypes.c_int),
-                ('threads', ctypes.c_int), ('edge_void', ctypes.c_int)]
+                ('threads', ctypes.c_int), ('edge_void', ctypes.c_int),
+                ('thin_plate', ctypes.c_int), ('tension', ctypes.c_double),
+                ('plate_band', ctypes.c_int), ('plate_kink', ctypes.c_double),
+                ('plate_steps', ctypes.c_int), ('plate_shift', ctypes.c_double)]
+
+
+class _Lines(ctypes.Structure):
+    """isofill_lines: the contour lines the constraints were burned from, in
+    cells (0.17.0)."""
+    _fields_ = [('count', ctypes.c_int), ('points', ctypes.POINTER(ctypes.c_int)),
+                ('xy', ctypes.POINTER(ctypes.c_double)), ('level', ctypes.POINTER(ctypes.c_float))]
 
 
 class _Layers(ctypes.Structure):
-    """isofill_layers: the inputs beside the constraints (0.16.0)."""
+    """isofill_layers: the inputs beside the constraints (0.16.0; lines 0.17.0)."""
     _fields_ = [('mask', ctypes.POINTER(ctypes.c_ubyte)), ('water', ctypes.POINTER(ctypes.c_ubyte)),
-                ('held', ctypes.POINTER(ctypes.c_float)), ('wall', ctypes.POINTER(ctypes.c_ubyte))]
+                ('held', ctypes.POINTER(ctypes.c_float)), ('wall', ctypes.POINTER(ctypes.c_ubyte)),
+                ('lines', ctypes.POINTER(_Lines))]
+
+
+@dataclass(frozen=True)
+class Plate:
+    """The thin plate's settings, as isofill takes them: ``band`` and the
+    rest in cells and metres at the raster's own resolution (``Params.plate``
+    converts)."""
+    tension: float
+    band: int
+    kink: float
+    steps: int
+
+    def flags(self) -> list[str]:
+        """The same for the binary."""
+        return ['--thin-plate', f'{self.tension:g}', '--plate-band', str(self.band),
+                '--plate-kink', f'{self.kink:g}', '--plate-steps', str(self.steps)]
+
+
+@dataclass(frozen=True)
+class Lines:
+    """Contour lines for the plate, in the raster's cells: x the column and y
+    the row, the top left corner 0, 0. ``points`` is each line's number of
+    points, ``xy`` every point's x, y one line after another, ``level`` each
+    line's level as the constraints hold it."""
+    points: np.ndarray       # int32
+    xy: np.ndarray           # float64, 2 per point
+    level: np.ndarray        # float32
+
+    def __len__(self) -> int:
+        return int(self.points.size)
 
 
 def candidates() -> list[Path]:
@@ -172,7 +215,8 @@ class Isofill:
             water: np.ndarray | None = None, nodata: float | None = None,
             pass2: bool = True, threads: int = 0,
             keep_pass1: bool = False, edge_void: bool = True,
-            held: np.ndarray | None = None, wall: np.ndarray | None = None) -> tuple[np.ndarray, int] | tuple[np.ndarray, int, np.ndarray]:
+            held: np.ndarray | None = None, wall: np.ndarray | None = None,
+            plate: Plate | None = None, lines: Lines | None = None) -> tuple[np.ndarray, int] | tuple[np.ndarray, int, np.ndarray]:
         """Fill. ``constraints`` is rows x cols; cells equal to ``nodata`` (or
         NO_ELEV when None) are unset. Returns (surface float32 rows x cols,
         cells the first pass set).
@@ -206,7 +250,12 @@ class Isofill:
 
         ``wall`` is 0.16.0's ``--wall``: bytes the shape of the constraints,
         non-zero a cliff, which the first pass does not see past and the
-        second does not diffuse across (#191)."""
+        second does not diffuse across (#191).
+
+        ``plate`` is 0.17.0's thin plate, after the second pass (#408), and
+        ``lines`` the contours for it: each contour cell held at its line's
+        level carried to the cell's centre. Lines without a plate are not
+        used."""
         cons = np.ascontiguousarray(constraints, dtype=np.float32)
         rows, cols = cons.shape
         out = np.empty_like(cons)
@@ -240,10 +289,29 @@ class Isofill:
         p.pass2 = int(bool(pass2))
         p.threads = int(threads)
         p.edge_void = int(bool(edge_void))
+        if plate is not None:
+            p.thin_plate = 1
+            p.tension = float(plate.tension)
+            p.plate_band = int(plate.band)
+            p.plate_kink = float(plate.kink)
+            p.plate_steps = int(plate.steps)
         cptr = lambda a: a.ctypes.data_as(ctypes.POINTER(ctypes.c_ubyte)) if a is not None else None  # noqa: E731
         fptr = lambda a: a.ctypes.data_as(ctypes.POINTER(ctypes.c_float))                              # noqa: E731
         pass1 = np.empty_like(cons) if keep_pass1 else None
-        layers = _Layers(cptr(m), cptr(w), fptr(h) if h is not None else None, cptr(wl))
+        ln = None
+        if plate is not None and lines is not None and len(lines):
+            pts = np.ascontiguousarray(lines.points, dtype=np.int32)
+            xy = np.ascontiguousarray(lines.xy, dtype=np.float64)
+            lev = np.ascontiguousarray(lines.level, dtype=np.float32)
+            if xy.size != 2 * int(pts.sum()) or lev.size != pts.size:
+                raise IsofillError(f'lines: {pts.size} lines of {int(pts.sum())} points, '
+                                   f'{xy.size} coordinates and {lev.size} levels')
+            # the arrays outlive the call: ln points into them
+            ln = _Lines(int(pts.size), pts.ctypes.data_as(ctypes.POINTER(ctypes.c_int)),
+                        xy.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+                        lev.ctypes.data_as(ctypes.POINTER(ctypes.c_float)))
+        layers = _Layers(cptr(m), cptr(w), fptr(h) if h is not None else None, cptr(wl),
+                         ctypes.pointer(ln) if ln is not None else None)
         filled = self.lib.isofill_run_layers(
             fptr(cons), int(nodata is not None), float(nodata if nodata is not None else 0.0),
             ctypes.byref(layers), cols, rows,
@@ -316,6 +384,12 @@ class Isofill:
         choosing to band - the binary's own function, so the two cannot
         disagree about where banding begins."""
         return float(self.lib.isofill_whole_mb(cols, rows))
+
+    @staticmethod
+    def plate_mb(cols: int, rows: int) -> float:
+        """What the thin plate adds, as the binary reckons it: six floats a
+        cell, a pin byte and its pyramid's third of two floats."""
+        return cols * rows * (6 * 4 + 1 + 8 / 3) / (1024 * 1024)
 
     def default_grad_min(self) -> float:
         """The default the binary uses when no --grad-min is passed."""

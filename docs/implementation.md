@@ -7176,3 +7176,33 @@ side, an 89 m drop at the cliff, about 204 below - the sides meeting a little
 round the cliff's ends, which stop short of the raster's edge. The editor's
 box solve with the wall is within a few metres of that, against tens of
 metres without it; the rebuild on idle settles the rest.
+
+## The thin plate, and the lines it holds (#408)
+
+The slope map showed a staircase down every steep face and the hillshade
+streaks. Two causes, both at the contour cells. The fill holds each one at
+its level at the cell's centre, though its line may run half a cell off it,
+and Laplace creases at every cell it holds. isofill 0.17.0's thin plate,
+after the second pass, is the surface that bends least through the contours,
+and with the lines (`plate_lines.read`, from the build's GeoPackage through
+GDAL's Arrow stream) holds each contour cell at its line's level carried to
+the cell's centre along the slope - clipped at 12.5 m, 0 m lines left as
+drawn.
+
+`[plate]` in `elevation.toml` sets it: tension 0.1, solved within 240 m of a
+contour (8 cells at 1", 3 at 3"), held where the second pass kinks by more
+than 40 m (a cliff's top, which the plate threw 680 m up over ellarca's
+edge), at most 10 steps. The library and the binary take the same settings
+and agree to the bit. In core only: the library path counts the plate in the
+budget, and where the binary refuses it for memory the zone is built without
+it and the log says so.
+
+The clamp no longer puts every burned cell back: a contour cell's value is
+now the plate's. A contour at zero still goes back to zero, and a burned
+cell inside a lake to the lake's level, since a shore cell whose centre is
+in the water could have been carried below it.
+
+Off for now: the editor's box solves (`local`, `fine`) do not run the plate
+yet, and the preview would differ from the build it previews. On ellarca at
+3" the plate and its lines cost 0.5 s on a 2.0 s fill; at 1" 69.4 s became
+77.6 s and 5.4 GB 7.5 GB.
