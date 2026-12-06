@@ -27,10 +27,18 @@ The portal knows an application by the desktop file it was started from, and
 refuses a second name for the same connection; Danu works the same either
 way - the colour scheme is read from the portal all the same.
 
-And Qt's Wayland text input, from 6.12, as focus leaves a field while the
-compositor has none on it - a few a minute, of nothing typed going astray::
+And Qt's Wayland text input, from 6.11 (qtbase 850a1343), as focus leaves a
+field's window for another - a drop-down's list, a menu, a dialog, each a
+surface of its own under Wayland - in an order Qt does not expect: with no
+surface focused, or another already::
 
     qt.qpa.wayland.textinput: virtual void QtWaylandClient::QWaylandTextInputv3::disableSurface(wl_surface*) Trying to disable 0x31434aa0 but 0x0 is focused
+    qt.qpa.wayland.textinput: virtual void QtWaylandClient::QWaylandTextInputv3::disableSurface(wl_surface*) Trying to disable 0x39236e80 but 0x43482030 is focused
+
+Qt returns without doing anything, and the leave event that follows turns
+the text input off as it should: nothing typed goes astray. Both, and the
+``is enabled`` form of the same check, are filtered; the warnings of enabling
+a surface are not, being unseen.
 
 Turning HTTP/2 off would end the GOAWAY reports by ending HTTP/2. Measured
 against tile.opengeofiction.net, 48 tiles at zoom 13: 0.92 s and 2.44 s over
@@ -67,7 +75,7 @@ NOISE = frozenset({
 NOISY = {
     'qt.network.http2': ('GOAWAY', 'signaled shutdown', 'stopped accepting new streams'),
     'qt.qpa.services': ('Could not register app ID',),
-    'qt.qpa.wayland.textinput': ('but 0x0 is focused',),
+    'qt.qpa.wayland.textinput': ('disableSurface(wl_surface*) Trying to disable',),
 }
 
 suppressed = 0
