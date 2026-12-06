@@ -94,13 +94,26 @@ def read(gpkg: Path, gt: tuple, layer: str = LAYER) -> Lines:
     raster whose geotransform is ``gt``."""
     ds = ogr.Open(str(gpkg))
     lyr = ds.GetLayerByName(layer) if ds is not None else None
+    try:
+        return read_layer(lyr, gt)
+    finally:
+        lyr = ds = None
+
+
+def read_layer(lyr, gt: tuple) -> Lines:
+    """``read`` for an open layer - the editor's contours in memory, under
+    whatever spatial filter the caller has set."""
     xy: list = []
     n: list = []
     lev: list = []
     if lyr is not None:
-        gname = lyr.GetGeometryColumn() or 'geom'
+        # a GeoPackage names it; an in-memory layer leaves it to the
+        # stream, which says wkb_geometry
+        gname = lyr.GetGeometryColumn() or 'wkb_geometry'
         stream = lyr.GetArrowStreamAsNumPy(options=['INCLUDE_FID=NO', 'USE_MASKED_ARRAYS=NO'])
         for batch in stream:
+            if gname not in batch:
+                gname = next(k for k in batch if k != 'ele' and batch[k].dtype.kind in 'OV')
             for e, g in zip(batch['ele'], batch[gname], strict=True):
                 v = _level(e)
                 if v is None or g is None:
@@ -109,7 +122,6 @@ def read(gpkg: Path, gt: tuple, layer: str = LAYER) -> Lines:
                 # same size, one fixed-width void array (GDAL's choice)
                 got = _parts(memoryview(g.tobytes() if isinstance(g, np.void) else g), xy, n)
                 lev += [v] * got
-    ds = None
     if not n:
         return Lines(np.zeros(0, np.int32), np.zeros(0, np.float64), np.zeros(0, np.float32))
     a = np.concatenate(xy)

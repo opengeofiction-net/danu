@@ -81,7 +81,7 @@ def resolve(constraints: np.ndarray, mask: np.ndarray, water: np.ndarray | None,
             previous: np.ndarray, box: Box, params: Params, cover: int | None = None,
             slack: int | None = None, nodata: float | None = None,
             lib=None, held: np.ndarray | None = None,
-            wall: np.ndarray | None = None) -> tuple[np.ndarray, Box]:
+            wall: np.ndarray | None = None, lines=None) -> tuple[np.ndarray, Box]:
     """The re-solved patch, and the box it is good for.
 
     ``constraints``, ``mask`` and ``water`` are the whole raster as it is after
@@ -122,7 +122,8 @@ def resolve(constraints: np.ndarray, mask: np.ndarray, water: np.ndarray | None,
     exact rebuild on idle is what removes it.
 
     ``held``, the whole raster too, is the graded waterways (#372), held as
-    isofill holds them between its passes (``Isofill.hold``).
+    isofill holds them between its passes (``Isofill.hold``). ``lines``, in
+    the whole raster's cells, the contours for the thin plate.
     """
     if cover is None:
         cover = 2 * params.fill_cells
@@ -136,14 +137,15 @@ def resolve(constraints: np.ndarray, mask: np.ndarray, water: np.ndarray | None,
                           water[sl] if water is not None else None,
                           previous[sl], good, grown, shape, params,
                           nodata=nodata, lib=lib, held=held[sl] if held is not None else None,
-                          wall=wall[sl] if wall is not None else None)
+                          wall=wall[sl] if wall is not None else None,
+                          lines=lines.shifted(grown.x0, grown.y0) if lines is not None else None)
 
 
 def resolve_window(constraints: np.ndarray, mask: np.ndarray, water: np.ndarray | None,
                    previous: np.ndarray, good: Box, grown: Box, shape: tuple[int, int],
                    params: Params, nodata: float | None = None,
                    lib=None, held: np.ndarray | None = None,
-                   wall: np.ndarray | None = None) -> tuple[np.ndarray, Box]:
+                   wall: np.ndarray | None = None, lines=None) -> tuple[np.ndarray, Box]:
     """``resolve`` once the windows have been cut: the same solve, over arrays
     that are already the ``grown`` box rather than the whole raster.
 
@@ -152,6 +154,12 @@ def resolve_window(constraints: np.ndarray, mask: np.ndarray, water: np.ndarray 
     a window without materialising the raster do so, which is what ``Kept``
     does; ``shape`` is the whole raster's, and is needed only to know which
     sides of ``grown`` have ground beyond them.
+
+    With ``params.plate`` the second pass is followed by isofill's thin plate
+    over the window (``Isofill.diffuse_plate``), holding the rim two cells
+    deep - the plate is fourth order - and ``lines``, the contours over the
+    window in its cells (``Contours.lines``), for it to carry each contour
+    cell's level to its centre as the build does.
     """
     lib = lib or isofill_lib.Isofill.load()
     cons = np.ascontiguousarray(constraints, dtype=np.float32)
@@ -190,17 +198,23 @@ def resolve_window(constraints: np.ndarray, mask: np.ndarray, water: np.ndarray 
     # one says what the comment says - the rim is those cells, as they were.
     rows, cols = shape
     prev = previous
-    if grown.y0 > 0:
-        first[0, :] = prev[0, :]
-    if grown.y1 < rows - 1:
-        first[-1, :] = prev[-1, :]
-    if grown.x0 > 0:
-        first[:, 0] = prev[:, 0]
-    if grown.x1 < cols - 1:
-        first[:, -1] = prev[:, -1]
+    deep = 2 if params.plate else 1
+    keep = np.zeros(first.shape, np.uint8) if params.plate else None
+    for side, beyond in (((slice(0, deep), slice(None)), grown.y0 > 0),
+                         ((slice(-deep, None), slice(None)), grown.y1 < rows - 1),
+                         ((slice(None), slice(0, deep)), grown.x0 > 0),
+                         ((slice(None), slice(-deep, None)), grown.x1 < cols - 1)):
+        if beyond:
+            first[side] = prev[side]
+            if keep is not None:
+                keep[side] = 1
 
     # and the cliffs, which the second pass does not diffuse across either
-    solved = lib.diffuse(first, mask=sub_mask, water=sub_water, wall=wall)
+    if params.plate:
+        solved = lib.diffuse_plate(first, cons, isofill_lib.Plate.of(params), nodata=nodata, mask=sub_mask,
+                                   water=sub_water, wall=wall, held=held, keep=keep, lines=lines)
+    else:
+        solved = lib.diffuse(first, mask=sub_mask, water=sub_water, wall=wall)
     # crop the scaffolding: only the ground a radius inside the solve is the
     # answer a whole-raster run would have given
     return solved[good.y0 - grown.y0:good.y1 - grown.y0 + 1,

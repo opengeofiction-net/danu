@@ -113,20 +113,21 @@ class _SolveJob(QRunnable):
     """
 
     def __init__(self, serial, cons, mask, water, previous, good, grown, shape,
-                 params, held, wall, nodata, signals):
+                 params, held, wall, lines, nodata, signals):
         super().__init__()
         self.serial, self.signals = serial, signals
-        self.args = (cons, mask, water, previous, good, grown, shape, params, held, wall, nodata)
+        self.args = (cons, mask, water, previous, good, grown, shape, params, held, wall, lines, nodata)
         # set when run() returns, however it returns - see SurfaceLayer.cleanup
         # for why the Event and not the signal is what makes it safe to go
         self.done = threading.Event()
 
     def run(self):
-        cons, mask, water, previous, good, grown, shape, params, held, wall, nodata = self.args
+        cons, mask, water, previous, good, grown, shape, params, held, wall, lines, nodata = self.args
         patch = at = error = None
         try:
             patch, at = local.resolve_window(cons, mask, water, previous, good, grown,
-                                             shape, params, nodata=nodata, held=held, wall=wall)
+                                             shape, params, nodata=nodata, held=held, wall=wall,
+                                             lines=lines)
         except Exception as e:      # noqa: BLE001 - reported on the UI thread
             # not raised here: this is a worker, and the driver's own handling
             # of a solve that cannot run - say so once, fall back to rebuilding
@@ -993,7 +994,8 @@ class PreviewDriver(QObject):
         # elevation back over the fill's guess
         fresh = kept.contours.burn(gt, win, kept.nodata)
         surface_win, dem_win = kept.surface.read(win), kept.dem.read(win)
-        clamped = preview.clamp_patch(surface_win, fresh, dem_win)
+        clamped = preview.clamp_patch(surface_win, fresh, dem_win, plate=p.plate,
+                                      lakes=kept.contours.burn_lakes(gt, win) if p.plate else None)
         if _tracing.TRACE:
             # Counted only when the trace is on: two sums over the window on
             # every preview is not a thing to pay for when nobody is reading.

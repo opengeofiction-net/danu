@@ -520,6 +520,41 @@ class Contours:
             out.append([g.GetPoint(i) for i in range(g.GetPointCount())])
         return out
 
+    def lines(self, gt: tuple, box: Box):
+        """The contour lines over ``box``, in its cells, for the thin plate
+        (#408): ``plate_lines.read_layer`` on the layer as the editor has it
+        now, so a line just drawn is among them. A cell's margin round the
+        box, for a line that crosses a corner of it."""
+        from . import plate_lines
+        x0, y1, x1, y0 = box_extent(gt, box)
+        m = abs(gt[1])
+        self.layer.SetSpatialFilterRect(min(x0, x1) - m, min(y0, y1) - m, max(x0, x1) + m, max(y0, y1) + m)
+        try:
+            return plate_lines.read_layer(self.layer, (x0, gt[1], 0.0, y1, 0.0, gt[5]))
+        finally:
+            self.layer.SetSpatialFilter(None)
+
+    def burn_lakes(self, gt: tuple, box: Box) -> np.ndarray | None:
+        """The cells of ``box`` whose centres a lake covers, for the clamp
+        with the plate to put back at the lake's level; None without any."""
+        from osgeo import gdal
+        if self.lakes is None or self.lakes.GetFeatureCount() == 0:
+            return None
+        rows, cols = box.shape
+        x0, y1, x1, y0 = box_extent(gt, box)
+        self.lakes.SetSpatialFilterRect(min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1))
+        try:
+            if self.lakes.GetFeatureCount() == 0:
+                return None
+            out = gdal.GetDriverByName('MEM').Create('', cols, rows, 1, gdal.GDT_Byte)
+            out.SetGeoTransform((x0, gt[1], 0.0, y1, 0.0, gt[5]))
+            out.GetRasterBand(1).Fill(0)
+            with gdal.quiet_errors():
+                gdal.RasterizeLayer(out, [1], self.lakes, burn_values=[1], options=['ALL_TOUCHED=FALSE'])
+            return out.GetRasterBand(1).ReadAsArray().astype(bool)
+        finally:
+            self.lakes.SetSpatialFilter(None)
+
     def burn_held(self, gt: tuple, box: Box) -> np.ndarray | None:
         """The graded waterways for ``box``, as ``build.rasterise_held`` burns
         them - Float32, each run's height interpolated along it, NO_ELEV where
@@ -723,7 +758,8 @@ class Contours:
 
 
 def clamp_patch(surface: np.ndarray, constraints: np.ndarray,
-                kept_dem: np.ndarray) -> np.ndarray:
+                kept_dem: np.ndarray, plate: bool = False,
+                lakes: np.ndarray | None = None) -> np.ndarray:
     """``land_clamp.clamp``'s arithmetic for one box: sea to exactly zero, land
     never zero, the burned constraints back untouched.
 
@@ -744,11 +780,21 @@ def clamp_patch(surface: np.ndarray, constraints: np.ndarray,
     Burned cells are handled last and so need no care here: a coastline drawn
     at zero reads zero in ``kept_dem``, is called sea, and is then overwritten
     with its own burned value, which is zero.
+
+    ``plate``: the surface is the thin plate with its lines, and a contour
+    cell keeps the plate's value, as in ``land_clamp.clamp`` - what goes back
+    is a contour at zero and a burned cell inside a lake (``lakes``).
     """
     d = np.maximum(surface.astype(np.float32), np.float32(1))
     d[kept_dem == 0] = 0
     burned = constraints != NODATA
-    d[burned] = constraints[burned]
+    if plate:
+        back = burned & (constraints == 0)
+        if lakes is not None:
+            back |= burned & lakes
+        d[back] = constraints[back]
+    else:
+        d[burned] = constraints[burned]
     return d
 
 
@@ -979,8 +1025,8 @@ def patch(kept: Kept, box: Box, params: Params, cover: int | None = None,
     written back. ``isofill`` takes the two masks as ``const``, and a test
     asserts they come back untouched.
     """
-    *args, held, wall = prepared(kept, box, params, cover, slack, removing)
-    return local.resolve_window(*args, nodata=kept.nodata, lib=lib, held=held, wall=wall)
+    *args, held, wall, lines = prepared(kept, box, params, cover, slack, removing)
+    return local.resolve_window(*args, nodata=kept.nodata, lib=lib, held=held, wall=wall, lines=lines)
 
 
 def prepared(kept: Kept, box: Box, params: Params, cover: int | None = None,
@@ -997,10 +1043,12 @@ def prepared(kept: Kept, box: Box, params: Params, cover: int | None = None,
     One implementation either way. Two would be two things to keep in step,
     and the whole point is that the worker solves what ``patch`` would have.
 
-    The last two of what it returns are the graded waterways and the cliffs'
-    walls over the window, burned from the layer as the constraints are
-    (``Contours.burn_held``, ``burn_wall``), each None where none is there -
-    ``resolve_window``'s ``held`` and ``wall``.
+    The last three of what it returns are the graded waterways and the
+    cliffs' walls over the window, burned from the layer as the constraints
+    are (``Contours.burn_held``, ``burn_wall``), each None where none is
+    there, and with the thin plate the contour lines over it
+    (``Contours.lines``), None without - ``resolve_window``'s ``held``,
+    ``wall`` and ``lines``.
     """
     cover, slack = radii(params, cover, slack, removing)
     shape = kept.constraints.shape
@@ -1011,4 +1059,5 @@ def prepared(kept: Kept, box: Box, params: Params, cover: int | None = None,
             kept.water.read(grown) if kept.water is not None else None,
             kept.surface.read(grown), good, grown, shape, params,
             kept.contours.burn_held(kept.geotransform, grown),
-            kept.contours.burn_wall(kept.geotransform, grown))
+            kept.contours.burn_wall(kept.geotransform, grown),
+            kept.contours.lines(kept.geotransform, grown) if params.plate else None)

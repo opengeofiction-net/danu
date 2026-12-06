@@ -239,3 +239,52 @@ def test_the_rim_is_what_bounds_it(tmp_path):
                                nonsense, box, p, cover=0, slack=0, nodata=built['nodata'])
     differ = int((honest != lied_to).sum())
     assert differ > 0, 'the rim changed nothing, so the solve is not reading it'
+
+
+def test_with_the_plate_a_box_is_near_the_whole_rasters_answer(tmp_path):
+    """The same edit with the thin plate on (#408). The plate is not local -
+    nothing fourth order is - but held two deep at the rim it is near it: the
+    box and the whole raster run the same capped number of steps from the
+    same second pass, and differ by where their sums stop: 0.006 m on this
+    edit, 0.003 m left stale outside the patch. The bound is five
+    centimetres, far below anything a hillshade shows."""
+    import dataclasses
+
+    import numpy as np
+
+    from danu.core import edits
+    from danu.core.square import read_square, write_square
+    from danu.surface import local, plate_lines
+
+    p = dataclasses.replace(lock_params(), plate=True)
+    zone = tmp_path / 'before'
+    zone.mkdir()
+    shutil.copy(SQUARE, zone / SQUARE.name)
+    before = solved(zone, tmp_path / 'wbefore', p)
+    square = read_square(zone / SQUARE.name)
+    victims = a_level_worth_deleting(square)
+    coords = [(square.nodes[r].lon, square.nodes[r].lat)
+              for w in victims for r in w.refs if r in square.nodes]
+    history = edits.SetUndoStack()
+    for way in victims:
+        history.do(square, edits.DeleteWay(way.id))
+    after_zone = tmp_path / 'after'
+    after_zone.mkdir()
+    write_square(square, after_zone / 'S24E125.osm.xz')
+    after = solved(after_zone, tmp_path / 'wafter', p)
+    gt = before['gt']
+    box = local.Box.around([int((lat - gt[3]) / gt[5]) for _, lat in coords],
+                           [int((lon - gt[0]) / gt[1]) for lon, _ in coords])
+    whole = after['surface'].astype(np.float64)
+    lines = plate_lines.read(after['result'].contours_gpkg, gt)
+    assert len(lines) > 0
+    patch, good = local.resolve(after['constraints'], after['mask'], after['water'],
+                                before['surface'], box, p, nodata=after['nodata'], lines=lines)
+    got = before['surface'].copy()
+    got[good.slice] = patch
+    err = np.abs(got.astype(np.float64) - whole)
+    wrong = float(err[good.slice].max())
+    stale = err.copy()
+    stale[good.slice] = 0
+    assert float(stale.max()) < 0.05, f'{float(stale.max()):.4f} m stale outside the patch'
+    assert wrong < 0.05, f'the patch is {wrong:.4f} m out'

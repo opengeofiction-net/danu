@@ -77,6 +77,12 @@ class Plate:
     kink: float
     steps: int
 
+    @classmethod
+    def of(cls, params: Params) -> 'Plate':
+        """From the shared parameters, at their resolution."""
+        return cls(tension=params.plate_tension, band=params.plate_band,
+                   kink=params.plate_kink, steps=params.plate_steps)
+
     def flags(self) -> list[str]:
         """The same for the binary."""
         return ['--thin-plate', f'{self.tension:g}', '--plate-band', str(self.band),
@@ -95,6 +101,12 @@ class Lines:
 
     def __len__(self) -> int:
         return int(self.points.size)
+
+    def shifted(self, x0: int, y0: int) -> 'Lines':
+        """The same lines in the cells of a window whose top left is cell
+        (x0, y0) of theirs."""
+        xy = self.xy.reshape(-1, 2) - np.array([x0, y0], np.float64)
+        return Lines(self.points, np.ascontiguousarray(xy.ravel()), self.level)
 
 
 def candidates() -> list[Path]:
@@ -148,6 +160,23 @@ def check_binary(exe: str) -> str:
         raise IsofillError(f'{shutil.which(exe) or exe} is isofill {version}; '
                            f'this build of danu wants {EXPECTED_VERSION}')
     return version
+
+
+def _lines_struct(lines: Lines | None):
+    """isofill_lines over ``lines``, and the arrays it points into, which the
+    caller keeps alive across the call. (None, None) for no lines."""
+    if lines is None or not len(lines):
+        return None, None
+    pts = np.ascontiguousarray(lines.points, dtype=np.int32)
+    xy = np.ascontiguousarray(lines.xy, dtype=np.float64)
+    lev = np.ascontiguousarray(lines.level, dtype=np.float32)
+    if xy.size != 2 * int(pts.sum()) or lev.size != pts.size:
+        raise IsofillError(f'lines: {pts.size} lines of {int(pts.sum())} points, '
+                           f'{xy.size} coordinates and {lev.size} levels')
+    ln = _Lines(int(pts.size), pts.ctypes.data_as(ctypes.POINTER(ctypes.c_int)),
+                xy.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+                lev.ctypes.data_as(ctypes.POINTER(ctypes.c_float)))
+    return ln, (pts, xy, lev)
 
 
 @dataclass
@@ -204,6 +233,11 @@ class Isofill:
             lib.isofill_hold.argtypes = [
                 ctypes.POINTER(ctypes.c_float), ctypes.POINTER(ctypes.c_float),
                 ctypes.c_int, ctypes.c_int, ctypes.c_int]
+            lib.isofill_diffuse_plate.restype = ctypes.c_int
+            lib.isofill_diffuse_plate.argtypes = [
+                ctypes.POINTER(ctypes.c_float), ctypes.POINTER(ctypes.c_float), ctypes.c_int,
+                ctypes.c_double, ctypes.POINTER(_Layers), ctypes.POINTER(ctypes.c_ubyte),
+                ctypes.c_int, ctypes.c_int, ctypes.POINTER(_Params)]
             lib.isofill_diffuse.restype = ctypes.c_int
             lib.isofill_diffuse.argtypes = [
                 ctypes.POINTER(ctypes.c_float), ctypes.POINTER(ctypes.c_ubyte),
@@ -298,18 +332,7 @@ class Isofill:
         cptr = lambda a: a.ctypes.data_as(ctypes.POINTER(ctypes.c_ubyte)) if a is not None else None  # noqa: E731
         fptr = lambda a: a.ctypes.data_as(ctypes.POINTER(ctypes.c_float))                              # noqa: E731
         pass1 = np.empty_like(cons) if keep_pass1 else None
-        ln = None
-        if plate is not None and lines is not None and len(lines):
-            pts = np.ascontiguousarray(lines.points, dtype=np.int32)
-            xy = np.ascontiguousarray(lines.xy, dtype=np.float64)
-            lev = np.ascontiguousarray(lines.level, dtype=np.float32)
-            if xy.size != 2 * int(pts.sum()) or lev.size != pts.size:
-                raise IsofillError(f'lines: {pts.size} lines of {int(pts.sum())} points, '
-                                   f'{xy.size} coordinates and {lev.size} levels')
-            # the arrays outlive the call: ln points into them
-            ln = _Lines(int(pts.size), pts.ctypes.data_as(ctypes.POINTER(ctypes.c_int)),
-                        xy.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
-                        lev.ctypes.data_as(ctypes.POINTER(ctypes.c_float)))
+        ln, _alive = _lines_struct(lines) if plate is not None else (None, None)
         layers = _Layers(cptr(m), cptr(w), fptr(h) if h is not None else None, cptr(wl),
                          ctypes.pointer(ln) if ln is not None else None)
         filled = self.lib.isofill_run_layers(
@@ -377,6 +400,54 @@ class Isofill:
                                            cptr(m), cptr(w), cptr(wl), cols, rows)
         if rc != 0:
             raise IsofillError('isofill_diffuse_wall: ' + ('out of memory' if rc == -2 else 'bad arguments'))
+        return out
+
+    def diffuse_plate(self, surface: np.ndarray, constraints: np.ndarray, plate: Plate,
+                      nodata: float | None = None, mask: np.ndarray | None = None,
+                      water: np.ndarray | None = None, wall: np.ndarray | None = None,
+                      held: np.ndarray | None = None, keep: np.ndarray | None = None,
+                      lines: Lines | None = None, edge_void: bool = True) -> np.ndarray:
+        """``diffuse`` and then the thin plate, over a box (0.17.0's
+        ``isofill_diffuse_plate``): what ``run`` does after its first pass,
+        for the editor's solves that run the passes apart. ``constraints``
+        are the box's, for the plate to hold and the lines to match; ``held``
+        the graded waterways, which it holds too; ``keep``, bytes, the rim
+        the caller wrote from the last whole answer, held by the plate - two
+        cells deep, since it is fourth order. ``edge_void`` True is
+        ``diffuse``'s own. Returns the solved surface; the argument is not
+        written."""
+        out = np.ascontiguousarray(surface, dtype=np.float32).copy()
+        rows, cols = out.shape
+        cons = np.ascontiguousarray(constraints, dtype=np.float32)
+        arrs = {}
+        for name, arr, dt in (('constraints', cons, np.float32), ('mask', mask, np.uint8),
+                              ('water', water, np.uint8), ('wall', wall, np.uint8),
+                              ('held', held, np.float32), ('keep', keep, np.uint8)):
+            if arr is None:
+                arrs[name] = None
+                continue
+            a = np.ascontiguousarray(arr, dtype=dt)
+            if a.shape != out.shape:
+                raise IsofillError(f'{name} is {a.shape}, the surface is {out.shape}')
+            arrs[name] = a
+        cptr = lambda a: a.ctypes.data_as(ctypes.POINTER(ctypes.c_ubyte)) if a is not None else None  # noqa: E731
+        fptr = lambda a: a.ctypes.data_as(ctypes.POINTER(ctypes.c_float)) if a is not None else None  # noqa: E731
+        ln, _alive = _lines_struct(lines)
+        layers = _Layers(cptr(arrs['mask']), cptr(arrs['water']), fptr(arrs['held']), cptr(arrs['wall']),
+                         ctypes.pointer(ln) if ln is not None else None)
+        p = _Params()
+        self.lib.isofill_params_default(ctypes.byref(p))
+        p.edge_void = int(bool(edge_void))
+        p.thin_plate = 1
+        p.tension = float(plate.tension)
+        p.plate_band = int(plate.band)
+        p.plate_kink = float(plate.kink)
+        p.plate_steps = int(plate.steps)
+        rc = self.lib.isofill_diffuse_plate(fptr(out), fptr(arrs['constraints']), int(nodata is not None),
+                                            float(nodata if nodata is not None else 0.0), ctypes.byref(layers),
+                                            cptr(arrs['keep']), cols, rows, ctypes.byref(p))
+        if rc != 0:
+            raise IsofillError('isofill_diffuse_plate: ' + ('out of memory' if rc == -2 else 'bad arguments'))
         return out
 
     def whole_mb(self, cols: int, rows: int) -> float:
