@@ -7117,8 +7117,9 @@ a wall - below.
 
 ## A contour made a landform (R55)
 
-The Selected panel's Kind is shown for a contour too, as Contour, and for a
-landform way with an `ele`, Contour among its kinds. `edits.contour_landform`
+The Selected panel's What is a box of kinds for a landform and a spot height,
+in place of the label; for a contour too, as Contour, and for a landform way
+with an `ele`, Contour among its kinds. A point on a ridge keeps the label. `edits.contour_landform`
 retags the way, one step, other tags kept; the contour's `ele` goes where the
 kind has a place for it. A cliff or an earth bank keeps it as its top's
 (R51), and is turned round in the same step when the contours beside it -
