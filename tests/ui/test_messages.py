@@ -20,6 +20,12 @@ from danu.ui import messages
                          'stream was established"', True),
     ('qt.qpa.wayland.textinput', 'virtual void QtWaylandClient::QWaylandTextInputv3::disableSurface(wl_surface*) '
                                  'Trying to disable 0x31434aa0 but 0x0 is focused', True),
+    ('qt.qpa.wayland.textinput', 'virtual void QtWaylandClient::QWaylandTextInputv3::disableSurface(wl_surface*) '
+                                 'Trying to disable 0x39236e80 but 0x43482030 is focused', True),
+    ('qt.qpa.wayland.textinput', 'virtual void QtWaylandClient::QWaylandTextInputv3::disableSurface(wl_surface*) '
+                                 'Trying to disable 0x39236e80 but 0x43482030 is enabled', True),
+    ('qt.qpa.wayland.textinput', 'virtual void QtWaylandClient::QWaylandTextInputv3::enableSurface(wl_surface*) '
+                                 'Trying to enable 0x39236e80 but 0x43482030 has focus', False),
     ('qt.qpa.wayland.textinput', 'something else about typing', False),
     ('qt.network.ssl', 'certificate verify failed', False),            # a real network fault stays
     ('', 'QPainter::begin: Paint device returned engine == 0', False),
