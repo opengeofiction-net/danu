@@ -68,7 +68,7 @@ steps = 10
 [memory]
 # What isofill may hold, which is a budget and not a peak - it sizes its own
 # arrays against this and GDAL's block cache sits outside it. 18500 clears every
-# zone's second pass, the largest being zone-yuethon at 18104 MB, and puts the
+# zone's second pass, the largest when set zone-yuethon's at 18104 MB, and puts the
 # measured peak near 19.6 GB: inside util's guaranteed 24 without leaning on the
 # balloon, which the host can reclaim mid-run
 max_mem_mb = 18500

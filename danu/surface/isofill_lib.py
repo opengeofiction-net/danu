@@ -35,6 +35,8 @@ from .params import Params
 # the isofill this module speaks to; extern/isofill's src/isofill.h says the
 # same, and a test holds the two equal
 EXPECTED_VERSION = '0.17.0'
+# isofill_plate_mb's tile, ISOFILL_PLATE_TILE
+PLATE_TILE = 64
 NO_ELEV = -32768                     # ISOFILL_NO_ELEV in isofill.h
 LIB_NAMES = ('libisofill.dll',) if sys.platform == 'win32' else ('libisofill.so',)
 
@@ -253,6 +255,12 @@ class Isofill:
             lib.isofill_hold.argtypes = [
                 ctypes.POINTER(ctypes.c_float), ctypes.POINTER(ctypes.c_float),
                 ctypes.c_int, ctypes.c_int, ctypes.c_int]
+            lib.isofill_plate_tiles.restype = None
+            lib.isofill_plate_tiles.argtypes = [
+                ctypes.POINTER(ctypes.c_float), ctypes.c_int, ctypes.c_double,
+                ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.POINTER(ctypes.c_ubyte)]
+            lib.isofill_plate_mb.restype = ctypes.c_double
+            lib.isofill_plate_mb.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.POINTER(ctypes.c_ubyte)]
             lib.isofill_diffuse_plate.restype = ctypes.c_int
             lib.isofill_diffuse_plate.argtypes = [
                 ctypes.POINTER(ctypes.c_float), ctypes.POINTER(ctypes.c_float), ctypes.c_int,
@@ -476,11 +484,26 @@ class Isofill:
         disagree about where banding begins."""
         return float(self.lib.isofill_whole_mb(cols, rows))
 
-    @staticmethod
-    def plate_mb(cols: int, rows: int) -> float:
-        """What the thin plate adds, as the binary reckons it: six floats a
-        cell, a pin byte and its pyramid's third of two floats."""
-        return cols * rows * (6 * 4 + 1 + 8 / 3) / (1024 * 1024)
+    def plate_mb(self, cols: int, rows: int, tiles: np.ndarray | None = None) -> float:
+        """What the thin plate adds, as the binary reckons it: a pin byte
+        and its pyramid's third of two floats a cell, and six floats a cell
+        over the tiles it can write - every tile without ``tiles``, and with
+        them those within two of one marked by ``plate_tiles``."""
+        if tiles is None:
+            return float(self.lib.isofill_plate_mb(cols, rows, None))
+        t = np.ascontiguousarray(tiles, dtype=np.uint8)
+        return float(self.lib.isofill_plate_mb(cols, rows, t.ctypes.data_as(ctypes.POINTER(ctypes.c_ubyte))))
+
+    def plate_tiles(self, tiles: np.ndarray, block: np.ndarray, y0: int, nodata: float | None) -> None:
+        """Mark in ``tiles`` - ceil(rows / PLATE_TILE) by ceil(cols /
+        PLATE_TILE) bytes, written in place - those holding a value in
+        ``block``, rows ``y0`` on of the raster."""
+        if tiles.dtype != np.uint8 or not tiles.flags.c_contiguous:
+            raise IsofillError('plate_tiles: tiles must be C-contiguous uint8, as it is written in place')
+        b = np.ascontiguousarray(block, dtype=np.float32)
+        self.lib.isofill_plate_tiles(b.ctypes.data_as(ctypes.POINTER(ctypes.c_float)), int(nodata is not None),
+                                     float(nodata if nodata is not None else 0), b.shape[1], y0, b.shape[0],
+                                     tiles.ctypes.data_as(ctypes.POINTER(ctypes.c_ubyte)))
 
     def default_grad_min(self) -> float:
         """The default the binary uses when no --grad-min is passed."""
