@@ -7199,7 +7199,7 @@ it and the log says so.
 
 The clamp no longer puts every burned cell back: a contour cell the plate
 holds within 12.5 m of its level keeps the plate's value
-(`land_clamp.plate_kept`). The rest go back - a contour at zero, a burned
+(`isofill_lib.plate_kept`). The rest go back - a contour at zero, a burned
 cell inside a lake, since a shore cell whose centre is in the water could
 have been carried below it, and anything the surface does not hold near its
 level. The lakes are burned once, into `lake-cells.tif`, which the
