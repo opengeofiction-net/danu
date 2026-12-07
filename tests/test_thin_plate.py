@@ -202,8 +202,8 @@ def test_the_clamp_keeps_what_the_lines_moved_and_puts_back_zero_and_lakes(tmp_p
     cons[1, 1], surface[1, 1] = 40, 41.5          # moved by its line
     cons[2, 2], surface[2, 2] = 0, 0.3            # a 0 m line: never moved, but the clamp lifts it to 1
     cons[3, 3], surface[3, 3] = 30, 28.0          # a lake's shore, inside the lake
-    lake = np.zeros((rows, cols), np.uint8)
-    lake[3:5, 3:5] = 1
+    lake = np.full((rows, cols), NODATA, np.int16)
+    lake[3:5, 3:5] = 30
     gt = (10.0, 1 / 1200, 0, 20.0, 0, -1 / 1200)
 
     def write(name, arr, dtype, nodata=None):
@@ -218,7 +218,7 @@ def test_the_clamp_keeps_what_the_lines_moved_and_puts_back_zero_and_lakes(tmp_p
 
     s = write('rounded.tif', surface, gdal.GDT_Float32)
     c = write('cont.tif', cons, gdal.GDT_Int16, NODATA)
-    lk = write('lake.tif', lake, gdal.GDT_Byte)
+    lk = write('lake.tif', lake, gdal.GDT_Int16, NODATA)
     clamp(s, c, str(tmp_path / 'plate.tif'), plate=True, lake_path=lk)
     clamp(s, c, str(tmp_path / 'plain.tif'))
     got = gdal.Open(str(tmp_path / 'plate.tif')).ReadAsArray()
