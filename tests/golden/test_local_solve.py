@@ -22,6 +22,7 @@ answered ground, so a change is confined to the region of unanswered cells it
 lands in, and 99% of those regions are under 105 cells.
 """
 
+import dataclasses
 import shutil
 import tomllib
 from pathlib import Path
@@ -110,7 +111,10 @@ def test_a_box_solved_against_a_held_rim_is_the_whole_rasters_answer(tmp_path):
     from danu.core.square import read_square, write_square
     from danu.surface import local
 
-    p = lock_params()
+    # the second pass alone: it is local, and a box held at its rim is the
+    # whole raster's answer to a millimetre. The plate is not local; its box
+    # is test_with_the_plate_a_box_is_near_the_whole_rasters_answer
+    p = dataclasses.replace(lock_params(), plate=False)
     zone = tmp_path / 'before'
     zone.mkdir()
     shutil.copy(SQUARE, zone / SQUARE.name)
@@ -248,8 +252,6 @@ def test_with_the_plate_a_box_is_near_the_whole_rasters_answer(tmp_path):
     same second pass, and differ by where their sums stop: 0.006 m on this
     edit, 0.003 m left stale outside the patch. The bound is five
     centimetres, far below anything a hillshade shows."""
-    import dataclasses
-
     import numpy as np
 
     from danu.core import edits

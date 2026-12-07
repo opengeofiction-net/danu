@@ -12,6 +12,7 @@ come back in spatial-index order, scattered through the box rather than at its
 edge. These hold the burn to the build's order.
 """
 
+import dataclasses
 import shutil
 import tomllib
 from pathlib import Path
@@ -124,7 +125,9 @@ def test_a_preview_of_a_deleted_level_is_the_rebuilds_answer(tmp_path):
     from danu.core.square import read_square, write_square
     from danu.surface import local, preview
 
-    p = lock_params()
+    # the second pass alone, which is local: the plate's box is held to
+    # 5 cm by test_local_solve and test_fine_view, with the lines it needs
+    p = dataclasses.replace(lock_params(), plate=False)
     zone = tmp_path / 'before'
     zone.mkdir()
     shutil.copy(SQUARE, zone / SQUARE.name)
@@ -374,7 +377,9 @@ def test_a_clamped_patch_is_the_clamps_own_answer(tmp_path):
 
     from danu.surface import preview
 
-    p = lock_params()
+    # the second pass alone, which is local: the plate's box is held to
+    # 5 cm by test_local_solve and test_fine_view, with the lines it needs
+    p = dataclasses.replace(lock_params(), plate=False)
     zone = tmp_path / 'zone'
     zone.mkdir()
     shutil.copy(SQUARE, zone / SQUARE.name)

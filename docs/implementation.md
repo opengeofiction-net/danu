@@ -7197,10 +7197,17 @@ and agree to the bit. In core only: the library path counts the plate in the
 budget, and where the binary refuses it for memory the zone is built without
 it and the log says so.
 
-The clamp no longer puts every burned cell back: a contour cell's value is
-now the plate's. A contour at zero still goes back to zero, and a burned
-cell inside a lake to the lake's level, since a shore cell whose centre is
-in the water could have been carried below it.
+The clamp no longer puts every burned cell back: a contour cell the plate
+holds within 12.5 m of its level keeps the plate's value
+(`isofill_lib.plate_kept`). The rest go back - a contour at zero, a burned
+cell inside a lake, since a shore cell whose centre is in the water could
+have been carried below it, and anything the surface does not hold near its
+level. The lakes are burned once, into `lake-cells.tif`, which the
+constraints take them from and the clamp reads.
+
+The slope a cell is moved along is the ground's: cells held at zero and
+walls are left out of it, or a contour drawn along the edge of the drawn
+ground took the whole 12.5 m from the drop to the void beyond.
 
 The editor's box solves run it too, through isofill's `isofill_diffuse_plate`
 (`Isofill.diffuse_plate`): the second pass and the plate over the box, the
@@ -7211,5 +7218,14 @@ within 0.006 m of the whole raster's plate; a 1" view held at the 3" plate's
 surface within 0.081 m of the whole 1" build. `clamp_patch` follows the
 clamp's rules, the lakes burned for the window (`Contours.burn_lakes`).
 
-On ellarca at 3" the plate and its lines cost 0.5 s on a 2.0 s fill; at 1"
-69.4 s became 77.6 s and 5.4 GB 7.5 GB.
+It is on. Measured with isofill af993c5 (December 2026): the editor's 3x3
+roantra set at 3" on a laptop built in 15.2 s without it and 16.2 s with
+(+7%: the plate's 10 steps 0.9 s, the lines 0.05 s, read 0.1 s); on util,
+ellarca at 1" 72.6 s to 79.0 s and 5.4 to 7.3 GB, roantra 264 s to 272 s
+and 11.0 to 15.6 GB. The golden reference was rebuilt with it: 3,825 of
+1,442,401 cells moved, half by under 0.31 m.
+
+The tests that hold a box or a view to the whole build to a millimetre
+(`test_local_solve`, `test_preview`, `test_fine_view`'s `both`) run the
+second pass alone, which is local; the plate's boxes and views have tests
+of their own, to 5 and 20 cm.

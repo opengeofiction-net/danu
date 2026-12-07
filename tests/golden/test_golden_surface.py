@@ -49,6 +49,11 @@ def test_the_lock_agrees_with_the_shared_parameters(lock):
     assert lock["barrier_cells"] == params["fill"]["barrier_cells"]
     assert lock["pass2"] == params["fill"]["pass2"]
     assert lock["hgt_arcsec"] == params["grid"]["hgt_arcsec"]
+    assert lock["plate"] == params["plate"]["on"]
+    assert lock["plate_tension"] == params["plate"]["tension"]
+    assert lock["plate_band_metres"] == params["plate"]["band_metres"]
+    assert lock["plate_kink_metres"] == params["plate"]["kink_metres"]
+    assert lock["plate_steps"] == params["plate"]["steps"]
 
 
 def test_surface_matches_the_reference(tmp_path, lock):

@@ -12,6 +12,7 @@ the square is 1% drawn, so views placed evenly would compare empty ground with
 empty ground and pass however wrong the solve was.
 """
 
+import dataclasses
 import shutil
 import tomllib
 from pathlib import Path
@@ -35,7 +36,8 @@ def lock_params():
 @pytest.fixture(scope='module')
 def both(tmp_path_factory):
     """The square built whole at 3 arcseconds and at 1, and the view solver
-    over the first."""
+    over the first - the second pass alone, which is local, so a view is the
+    whole build's to a few millimetres. With the plate: ``both_plate``."""
     import numpy as np
 
     from danu.surface import build, fine
@@ -45,7 +47,7 @@ def both(tmp_path_factory):
     zone = tmp / 'zone'
     zone.mkdir()
     shutil.copy(SQUARE, zone / SQUARE.name)
-    coarse_params = lock_params()
+    coarse_params = dataclasses.replace(lock_params(), plate=False)
     assert coarse_params.arcsec == 3, 'the comparison is a 3 arcsecond build against a 1'
     fine_params = coarse_params.with_arcsec(1)
     r3 = build.build_dem(zone, tmp / 'w3', coarse_params)
@@ -117,8 +119,6 @@ def test_a_view_is_within_a_metre_of_the_whole_1_arcsecond_build(both):
 @pytest.fixture(scope='module')
 def both_plate(tmp_path_factory):
     """``both`` with the thin plate on (#408), at 3 arcseconds and at 1."""
-    import dataclasses
-
     import numpy as np
 
     from danu.surface import build, fine
@@ -381,7 +381,7 @@ def test_an_edit_drops_the_tiles_it_reaches_and_keeps_the_rest(both, tmp_path):
     from danu.core.square import read_square, write_square
     from danu.surface import build, fine, local, preview
 
-    r3, coarse_params = both['r3'], lock_params()
+    r3, coarse_params = both['r3'], dataclasses.replace(lock_params(), plate=False)
     square = read_square(both['zone'] / SQUARE.name)
     victim = square.ways[-75409002]
     assert victim.ele == 149.0
