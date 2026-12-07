@@ -49,6 +49,7 @@ from osgeo import gdal, ogr, osr
 # are re-exported because callers have imported them from here since before
 # they moved.
 from . import NODATA, STRIP_BYTES, strips  # noqa: F401
+from .isofill_lib import plate_kept
 
 gdal.UseExceptions()
 ogr.UseExceptions()
@@ -101,19 +102,6 @@ def temp_raster(path, cols, rows, gt, proj, dtype=gdal.GDT_Byte):
     return ds
 
 
-def plate_kept(surface: np.ndarray, constraints: np.ndarray, lake: np.ndarray | None) -> np.ndarray:
-    """The burned cells a clamp with the thin plate leaves at the plate's
-    value (#408): a contour above zero, outside every lake, that the plate
-    holds within ``PLATE_SHIFT`` of its level - its line carried to the
-    cell's centre. Every other burned cell goes back to its level: a 0 m line,
-    a lake's cells, and anything the surface does not hold near it."""
-    from .isofill_lib import PLATE_SHIFT
-    keep = (constraints != NODATA) & (constraints > 0)
-    keep &= np.abs(surface - constraints) <= PLATE_SHIFT + 0.5
-    if lake is not None:
-        keep &= ~lake
-    return keep
-
 
 def clamp(dem_path, cont_path, out_path, water_path=None, log=None, params=None, dry_path=None,
           plate=False, lake_path=None):
@@ -130,10 +118,11 @@ def clamp(dem_path, cont_path, out_path, water_path=None, log=None, params=None,
     ``plate``: the surface is isofill's thin plate with the contour lines,
     which holds a contour cell at its line's level carried to the cell's
     centre rather than at the level (#408). Those cells keep the plate's
-    value, as ``plate_kept`` says; the rest go back - a contour drawn at zero,
-    every burned cell inside a lake (``lake_path``, the lakes burned at their
-    levels on this grid, NODATA beyond), whose shore the plate may have moved
-    below the water, and anything the plate did not hold near its level."""
+    value, as ``isofill_lib.plate_kept`` says; the rest go back - a contour
+    drawn at zero, every burned cell inside a lake (``lake_path``, the lakes
+    burned at their levels on this grid, NODATA beyond), whose shore the
+    plate may have moved below the water, and anything the plate did not
+    hold near its level."""
     say = log if log is not None else (lambda *a: None)
     dem_ds, dem_band = open_band(dem_path)
     cont_ds, cont_band = open_band(cont_path)

@@ -29,6 +29,7 @@ from pathlib import Path
 
 import numpy as np
 
+from . import NODATA
 from .params import Params
 
 # the isofill this module speaks to; extern/isofill's src/isofill.h says the
@@ -46,6 +47,19 @@ class IsofillError(RuntimeError):
 # furthest the lines move a contour cell from its level. The clamps keep a
 # contour cell the plate holds within it, and put back one beyond it
 PLATE_SHIFT = 12.5
+
+
+def plate_kept(surface: np.ndarray, constraints: np.ndarray, lake: np.ndarray | None) -> np.ndarray:
+    """The burned cells a clamp with the thin plate leaves at the plate's
+    value (#408): a contour above zero, outside every lake, that the plate
+    holds within ``PLATE_SHIFT`` of its level - its line carried to the
+    cell's centre. Every other burned cell goes back to its level: a 0 m line,
+    a lake's cells, and anything the surface does not hold near it."""
+    keep = (constraints != NODATA) & (constraints > 0)
+    keep &= np.abs(surface - constraints) <= PLATE_SHIFT + 0.5
+    if lake is not None:
+        keep &= ~lake
+    return keep
 
 
 class _Params(ctypes.Structure):
