@@ -86,3 +86,9 @@ def test_the_library_version_this_module_wants_is_the_submodules():
     assert isofill_lib.EXPECTED_VERSION == m.group(1)
     m = re.search(r'#define ISOFILL_NO_ELEV \((-?\d+)\)', header)
     assert m and int(m.group(1)) == isofill_lib.NO_ELEV
+    # and what the budget is reckoned with: the tile, the layers, the margin
+    defined = dict(re.findall(r'#define (ISOFILL_(?:PLATE_TILE|MB_\w+))\s+([\d.]+)u?\b', header))
+    assert defined == {'ISOFILL_PLATE_TILE': str(isofill_lib.PLATE_TILE),
+                       'ISOFILL_MB_MASK': str(isofill_lib.MB_MASK), 'ISOFILL_MB_WATER': str(isofill_lib.MB_WATER),
+                       'ISOFILL_MB_HELD': str(isofill_lib.MB_HELD), 'ISOFILL_MB_WALL': str(isofill_lib.MB_WALL),
+                       'ISOFILL_MB_MARGIN': str(isofill_lib.MB_MARGIN)}, defined

@@ -66,12 +66,14 @@ kink_metres = 40
 steps = 10
 
 [memory]
-# What isofill may hold, which is a budget and not a peak - it sizes its own
-# arrays against this and GDAL's block cache sits outside it. 18500 clears every
-# zone's second pass, the largest being zone-yuethon at 18104 MB, and puts the
-# measured peak near 19.6 GB: inside util's guaranteed 24 without leaning on the
-# balloon, which the host can reclaim mid-run
-max_mem_mb = 18500
+# What isofill may hold. A raster goes in core where isofill's honest peak with
+# GDAL's block cache, times 1.2, is within this (isofill_core_mb); above it the
+# first pass bands and the second keeps what will not fit in files - the same
+# surface, slower. 22000 holds 45 of the 50 zones in core at 1" and leaves the
+# peak near util's guaranteed 24 GB without leaning on the balloon, which the
+# host can reclaim mid-run. It was 18500 against a reckoning that was half the
+# peak, which let kofuku, asperika and rhododactylia take 21 to 28 GB
+max_mem_mb = 22000
 
 [smooth]
 # Box filter for the hillshade copy only. Hillshade is a derivative, so it

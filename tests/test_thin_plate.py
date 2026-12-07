@@ -1,11 +1,10 @@
 """isofill's thin plate with the contour lines (#408), as danu drives it: the
 lines read from a build's GeoPackage, the library and the binary agreeing to
-the bit, the clamp keeping what the lines moved, and a zone too large for the
-plate built without it rather than not at all."""
+the bit - in core and out of it - the clamp keeping what the lines moved, and
+what the plate is reckoned to cost."""
 
 import dataclasses
 import shutil
-import sys
 
 import numpy as np
 import pytest
@@ -142,9 +141,12 @@ def test_the_lines_take_the_staircase_out_of_a_plane(tmp_path):
 
 
 @pytest.mark.skipif(shutil.which('isofill') is None, reason='isofill not on PATH')
-def test_the_library_and_the_binary_agree_with_the_plate_and_its_lines(tmp_path):
+@pytest.mark.parametrize('budget', [4096, 0.01], ids=['in core', 'out of core'])
+def test_the_library_and_the_binary_agree_with_the_plate_and_its_lines(tmp_path, budget):
     """The binary reads the lines from the GeoPackage itself; the library is
-    handed them by plate_lines. The same surface, to the bit."""
+    handed them by plate_lines. The same surface, to the bit - and from the
+    binary above its budget too, where the second pass and the plate keep
+    their arrays in files (isofill 0.17.0; before, it refused the plate)."""
     lib = _lib()
     if isofill_lib.binary_version('isofill') != lib.version:
         pytest.skip('the isofill on PATH is not the library\'s version')
@@ -159,7 +161,7 @@ def test_the_library_and_the_binary_agree_with_the_plate_and_its_lines(tmp_path)
                                          lambda *a: None, lines=gpkg)
     logged = []
     via_bin = build._interpolate_binary(cons_tif, mask, None, p, tmp_path / 'bin.tif', 'isofill',
-                                        log=logged.append, budget=4096, lines=gpkg)
+                                        log=logged.append, budget=budget, lines=gpkg)
     assert any('thin plate' in m for m in logged)
     a = gdal.Open(str(via_lib)).ReadAsArray()
     b = gdal.Open(str(via_bin)).ReadAsArray()
@@ -170,24 +172,37 @@ def test_the_library_and_the_binary_agree_with_the_plate_and_its_lines(tmp_path)
     assert not np.array_equal(a, gdal.Open(str(plain)).ReadAsArray())
 
 
-@pytest.mark.skipif(sys.platform == 'win32', reason='a fake binary is a shell script')
-def test_a_zone_too_large_for_the_plate_is_built_without_it(tmp_path):
-    exe = tmp_path / 'isofill'
-    exe.write_text('#!/bin/sh\n'
-                   'for a in "$@"; do\n'
-                   '  if [ "$a" = "--thin-plate" ]; then\n'
-                   '    echo "isofill: --thin-plate is in core only, and this raster is above --max-mem" >&2\n'
-                   '    exit 1\n'
-                   '  fi\n'
-                   'done\n'
-                   f'echo "$@" > {tmp_path / "args"}\n'
-                   'exit 0\n')
-    exe.chmod(0o755)
-    logged = []
-    build._interpolate_binary(tmp_path / 'c.tif', tmp_path / 'm.tif', None, _on(), tmp_path / 'o.tif',
-                              str(exe), log=logged.append, budget=100, lines=tmp_path / 'c.gpkg')
-    assert any('built without it' in m for m in logged)
-    assert '--thin-plate' not in (tmp_path / 'args').read_text()
+def test_the_plate_is_reckoned_for_the_tiles_it_can_write(tmp_path):
+    """Six floats a cell only within two tiles of a value: a raster of 20 by
+    10 tiles with one contour cell is reckoned 25 tiles of vectors, not 200 -
+    and every tile, without the scan, where that fits the budget anyway."""
+    lib = _lib()
+    t = isofill_lib.PLATE_TILE
+    cols, rows = 20 * t, 10 * t
+    cons = np.full((rows, cols), NODATA, np.int16)
+    cons[4 * t + 10, 7 * t + 3] = 120
+    path = _write(tmp_path / 'c.tif', cons, gdal.GDT_Int16, NODATA)
+    ds = gdal.Open(str(path))
+    every = lib.plate_mb(cols, rows)
+    base = cols * rows * (1 + 8 / 3) / (1024 * 1024)
+    assert every == pytest.approx(base + cols * rows * 24 / (1024 * 1024))
+    one = base + 25 * t * t * 24 / (1024 * 1024)
+    assert build._plate_mb(lib, ds, None) == pytest.approx(one)
+    # a held value counts as a constraint does: a second patch of 9 at the corner
+    held = np.full((rows, cols), np.nan, np.float32)
+    held[1, 1] = 50.0
+    hp = _write(tmp_path / 'h.tif', held, gdal.GDT_Float32, None)
+    assert build._plate_mb(lib, ds, hp) == pytest.approx(base + (25 + 9) * t * t * 24 / (1024 * 1024))
+    # what the library is charged: isofill's peak, the cache, the margin; the
+    # plate's every tile where it fits, its scanned tiles where it does not
+    layers = isofill_lib.MB_MASK | isofill_lib.MB_WATER
+    cache = gdal.GetCacheMax() / (1024 * 1024)
+    whole = (lib.core_mb(cols, rows, layers, every) + cache) * isofill_lib.MB_MARGIN
+    scanned = (lib.core_mb(cols, rows, layers, one) + cache) * isofill_lib.MB_MARGIN
+    plain = (lib.core_mb(cols, rows, layers) + cache) * isofill_lib.MB_MARGIN
+    assert build._core_mb(lib, ds, layers, None, False, 0) == pytest.approx(plain)
+    assert build._core_mb(lib, ds, layers, None, True, whole) == pytest.approx(whole)
+    assert build._core_mb(lib, ds, layers, None, True, whole - 1) == pytest.approx(scanned)
 
 
 def test_the_clamp_keeps_what_the_lines_moved_and_puts_back_zero_and_lakes(tmp_path):

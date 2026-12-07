@@ -7193,9 +7193,29 @@ drawn.
 contour (8 cells at 1", 3 at 3"), held where the second pass kinks by more
 than 40 m (a cliff's top, which the plate threw 680 m up over ellarca's
 edge), at most 10 steps. The library and the binary take the same settings
-and agree to the bit. In core only: the library path counts the plate in the
-budget, and where the binary refuses it for memory the zone is built without
-it and the log says so.
+and agree to the bit, in core and out of it.
+
+Its six vectors are committed only where written - the tiles beside a free
+cell - so on util at 1" the plate's peak is ellarca 5.5 GB against 5.4
+without it, roantra 13.4 against 11.0, yuethon 12.8 against 12.8, where the
+first pass is the peak. The budget counts them the same way
+(`build._plate_mb`, isofill's `isofill_plate_mb` over the tiles within two of
+a constraint or a held value), and a zone above it goes to the binary, which
+runs the plate out of core on the second pass's surface: no zone is built
+without it.
+
+The in-core reckoning was the first pass's arrays alone, 13 bytes a cell,
+about half the peak: kofuku, asperika and rhododactylia ran in core at 21 to
+28 GB under an 18,500 MB budget, held up only by util's balloon. isofill's
+`isofill_core_mb` counts what is held - the caller's arrays, and the larger
+of the first pass's own and the plate's - and the build adds GDAL's block
+cache (1.9 GB on util) and takes a fifth more (`ISOFILL_MB_MARGIN`); the
+binary decides to band the same way. Against measured peaks at 1", before
+the margin, it was 8% under (roantra with the plate, 12.2 GB reckoned, 13.2
+measured) to 22% over (ellarca, 6.4 and 5.3); with it, 10% to 46% over. `max_mem_mb` is 22,000, and `MEM_SHARE` three quarters of the
+machine: 45 of the 50 zones in core, and asperika, kofuku, makaska, muinon
+and rhododactylia banded - the same surface, the first pass a band at a
+time.
 
 The clamp no longer puts every burned cell back: a contour cell the plate
 holds within 12.5 m of its level keeps the plate's value

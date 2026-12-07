@@ -103,18 +103,19 @@ def _quiet(_: str) -> None:
     pass
 
 
-# How much of a machine the fill may take. isofill's measured peak is 1.06
-# times the budget it is given, and GDAL's block cache and the rasterisation
-# sit outside that, so half the machine leaves room for both and for everything
-# else the mapper has open.
-MEM_SHARE = 0.5
+# How much of a machine the fill may take. What is compared with it is
+# isofill's honest peak with GDAL's block cache, and a fifth more (isofill
+# 0.17.0); it was half the machine while the reckoning was half the peak. Three
+# quarters leaves a quarter for everything else the mapper has open, and lets
+# util (36 GB, 24 of it guaranteed) use the file's 22000.
+MEM_SHARE = 0.75
 
 
 def machine_mb() -> float | None:
     """How much memory this machine has, in megabytes, or None where it cannot
     be told.
 
-    ``max_mem_mb`` in elevation.toml is 18500 because that is what fits inside
+    ``max_mem_mb`` in elevation.toml is 22000, which keeps the peak near
     util's guaranteed 24 GB. It is the server's number, and the editor was
     using it too, on whatever a mapper happens to have.
 
@@ -1493,9 +1494,9 @@ def interpolate(cont: Path, mask: Path, water: Path | None, params: Params, work
     With ``params.plate``, isofill's thin plate after the second pass (#408),
     and ``lines``, given, the GeoPackage whose contours were burned - for the
     plate to hold each contour cell at its line's level carried to the
-    cell's centre. In core only: the library path counts it in the budget,
-    and where the binary refuses it for memory the surface is built without
-    it and the log says so."""
+    cell's centre. Its vectors are counted in the budget only over the tiles
+    it can write (``_plate_mb``), and above the budget the binary runs it out
+    of core, as it does the second pass - the same surface either way."""
     if params.pass2 != 'diffuse':
         raise ValueError(f'pass2 = {params.pass2!r}: isofill implements only "diffuse" ("linear" was removed)')
     out = work / 'rounded.tif'
@@ -1520,7 +1521,10 @@ def interpolate(cont: Path, mask: Path, water: Path | None, params: Params, work
         if lib is not None:
             ds = gdal.Open(str(cont))
             cols, rows = ds.RasterXSize, ds.RasterYSize
-            mb = lib.whole_mb(cols, rows) + (lib.plate_mb(cols, rows) if params.plate else 0)
+            layers = (isofill_lib.MB_MASK | (isofill_lib.MB_WATER if water is not None else 0)
+                      | (isofill_lib.MB_HELD if held is not None else 0)
+                      | (isofill_lib.MB_WALL if wall is not None else 0))
+            mb = _core_mb(lib, ds, layers, held, params.plate, budget)
             if mb > budget:
                 if library is True:
                     raise isofill_lib.IsofillError(f'{cols}x{rows} needs {mb:.0f} MB in core, above {budget}; the binary bands it')
@@ -1595,6 +1599,46 @@ def _same_grid(a, b, a_path: Path, b_path: Path) -> None:
         raise ValueError(f'{b_path.name} is not on {a_path.name}\'s grid: origin off by {off_by:g} cells')
 
 
+def _core_mb(lib: isofill_lib.Isofill, cont, layers: int, held: Path | None, plate: bool,
+             budget: float) -> float:
+    """What the library would take in core for the constraints ``cont``
+    (open), as the binary reckons it before choosing to band: isofill's
+    peak for the layers and the plate, GDAL's block cache, which reading
+    the rasters fills, and the margin, ISOFILL_MB_MARGIN. The plate counted
+    for every tile where that fits anyway - an editor's set always does,
+    and pays nothing for the asking - and otherwise for the tiles it can
+    write (``_plate_mb``)."""
+    cols, rows = cont.RasterXSize, cont.RasterYSize
+    cache = gdal.GetCacheMax() / (1024 * 1024)
+
+    def total(plate_mb: float) -> float:
+        return (lib.core_mb(cols, rows, layers, plate_mb) + cache) * isofill_lib.MB_MARGIN
+
+    if not plate:
+        return total(0)
+    mb = total(lib.plate_mb(cols, rows))
+    return mb if mb <= budget else total(_plate_mb(lib, cont, held))
+
+
+def _plate_mb(lib: isofill_lib.Isofill, cont, held: Path | None) -> float:
+    """What the thin plate takes in core, as the binary reckons it: for the
+    tiles it can write, found as the binary finds them - the constraints,
+    ``cont`` (open), and the held values, 64 rows at a time."""
+    cols, rows = cont.RasterXSize, cont.RasterYSize
+    t = isofill_lib.PLATE_TILE
+    tiles = np.zeros(((rows + t - 1) // t, (cols + t - 1) // t), dtype=np.uint8)
+    hd = gdal.Open(str(held)) if held is not None else None
+    for ds in (cont, hd):
+        if ds is None:
+            continue
+        band = ds.GetRasterBand(1)
+        nd = band.GetNoDataValue()
+        for y in range(0, rows, t):
+            h = min(t, rows - y)
+            lib.plate_tiles(tiles, band.ReadAsArray(0, y, cols, h), y, nd)
+    return lib.plate_mb(cols, rows, tiles)
+
+
 def _interpolate_library(lib, ds, cont: Path, mask: Path, water: Path | None, params: Params,
                          out: Path, log: Log, pass1: Path | None = None,
                          beyond: set | None = None, held: Path | None = None,
@@ -1666,17 +1710,20 @@ def _interpolate_binary(cont: Path, mask: Path, water: Path | None, params: Para
     search circle and a banded run is exact. The second banded is an
     approximation. So the budget wants to be large enough for the second pass on
     the largest zone even where the first must band - 13.6 GB for zone-yuethon
-    at 46801 square, against 26.5 GB to hold that zone's first pass whole.
+    at 46801 square, against 26.5 GB to hold that zone's first pass whole
+    (2026-09; yuethon is 21601 square now, and muinon, 54001 by 28801, the
+    largest).
 
     isofill sizes its own arrays against the budget, and GDAL's block cache, the
     rasterisation and the contour reads all sit outside it. Once isofill's own
     figures were made honest - the banded first pass also holds the whole output
     array, and the second pass holds both mask rasters - the measured peak on
     zone-axian is 1.06 times the budget, so it is close to the real ceiling
-    rather than a number to multiply. 18500 clears every zone's second pass, the
-    largest being zone-yuethon at 18104 MB, and puts the peak near 19.6 GB:
-    inside util's guaranteed 24 without leaning on the balloon, which the host
-    can reclaim mid-run. Below it the big zones fall to the second pass's
+    rather than a number to multiply. 18500 cleared every zone's second pass,
+    the largest then being zone-yuethon at 18104 MB. That was the banded path; the in-core
+    path's reckoning was the first pass's arrays alone, about half its peak,
+    until isofill 0.17.0's isofill_core_mb, taken with GDAL's cache and a
+    fifth more. Below the budget the big zones fall to the second pass's
     out-of-core path. Up to isofill 0.11.0 that was an approximation - at
     15000, zone-axian took it and came out with a different sea; since 0.12.0
     it is the same answer, slower where memory is short."""
@@ -1684,7 +1731,7 @@ def _interpolate_binary(cont: Path, mask: Path, water: Path | None, params: Para
            # Keyword and required, both deliberately. Defaulting it to the
            # file's number would let a caller quietly reintroduce the thing
            # this exists to stop, and defaulting it to 0 is no safer: isofill
-           # takes the whole raster in core when whole_mb <= max_mem, so a
+           # takes the whole raster in core when its reckoning <= max_mem, so a
            # budget of zero silently bands everything and pages to disk where
            # it need not. There is no value that means "not decided".
            '--max-mem', str(budget),
@@ -1705,12 +1752,6 @@ def _interpolate_binary(cont: Path, mask: Path, water: Path | None, params: Para
     # next would be a bad thing to have to work out afterwards
     log(f'  isofill as the binary: {isofill}' + (', thin plate' if plate else ''))
     run = subprocess.run(cmd + plate + tail, capture_output=True, text=True)
-    if plate and run.returncode != 0 and 'in core only' in run.stderr:
-        # the plate is six floats a cell more, in core only, and a zone too
-        # big to hold that has its surface without it rather than none
-        log('  WARNING: too large for the thin plate in core, so built without it')
-        plate = []
-        run = subprocess.run(cmd + tail, capture_output=True, text=True)
     cmd = cmd + plate + tail
     if run.returncode != 0:
         # isofill answers a flag it does not take with its whole usage text,
