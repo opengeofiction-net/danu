@@ -1,3 +1,26 @@
+danu (1.8.0-1) unstable; urgency=medium
+
+  * The thin plate is on (#408, isofill 0.17.0). Steep slopes no longer show
+    a staircase at every contour. The surface bends least through the
+    contours, and each contour cell is held at its line's level carried to
+    the cell's centre. The build passes the lines, and the editor's box
+    solves run the plate too. Costs: editor about +7%, server +3% to +9%.
+  * Memory: the plate takes memory only where it writes, and it runs above
+    the budget too, so no zone is built without it. Whether a zone is held
+    in core is reckoned from isofill's honest peak, GDAL's cache and a
+    fifth more, against max_mem_mb 22000 (MEM_SHARE three quarters). On
+    util 45 of the 50 zones stay in core; the rest band their first pass,
+    with the same surface.
+  * A contour can be made a landform from the Selected panel's What row,
+    and a landform with one height made a contour again (R55, #409). The
+    Kind row is gone.
+  * File > New blank square, with a zone open, no longer writes a square
+    outside that zone into it: the square goes to its own zone, or to a
+    folder asked for (#411).
+  * Another form of Qt's Wayland text-input warning is hidden (#410).
+
+ -- Lee Kindness <wangi@opengeofiction.net>  Tue, 08 Dec 2026 09:30:00 +0000
+
 danu (1.7.0-1) unstable; urgency=medium
 
   * The published elevation for web maps (#397). danu-build keeps Terrarium
