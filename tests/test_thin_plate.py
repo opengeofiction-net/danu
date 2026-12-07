@@ -193,7 +193,9 @@ def test_a_zone_too_large_for_the_plate_is_built_without_it(tmp_path):
 def test_the_clamp_keeps_what_the_lines_moved_and_puts_back_zero_and_lakes(tmp_path):
     """With the plate, a contour cell's value is the plate's - its level
     carried to the cell's centre - and the clamp leaves it. A contour at zero
-    goes back to zero, and a burned cell inside a lake to the lake's level.
+    goes back to zero, a burned cell inside a lake to the lake's level, and
+    one the surface holds further from its level than the lines move a cell
+    to its level.
     Without the plate every burned cell goes back, as it always has."""
     from danu.surface.land_clamp import clamp
     rows, cols = 6, 6
@@ -202,6 +204,7 @@ def test_the_clamp_keeps_what_the_lines_moved_and_puts_back_zero_and_lakes(tmp_p
     cons[1, 1], surface[1, 1] = 40, 41.5          # moved by its line
     cons[2, 2], surface[2, 2] = 0, 0.3            # a 0 m line: never moved, but the clamp lifts it to 1
     cons[3, 3], surface[3, 3] = 30, 28.0          # a lake's shore, inside the lake
+    cons[5, 0], surface[5, 0] = 60, 90.0          # further than any line moves a cell
     lake = np.full((rows, cols), NODATA, np.int16)
     lake[3:5, 3:5] = 30
     gt = (10.0, 1 / 1200, 0, 20.0, 0, -1 / 1200)
@@ -224,5 +227,5 @@ def test_the_clamp_keeps_what_the_lines_moved_and_puts_back_zero_and_lakes(tmp_p
     got = gdal.Open(str(tmp_path / 'plate.tif')).ReadAsArray()
     was = gdal.Open(str(tmp_path / 'plain.tif')).ReadAsArray()
     assert got[1, 1] == pytest.approx(41.5, abs=0.06)
-    assert got[2, 2] == 0 and got[3, 3] == 30
+    assert got[2, 2] == 0 and got[3, 3] == 30 and got[5, 0] == 60
     assert was[1, 1] == 40 and was[2, 2] == 0 and was[3, 3] == 30
