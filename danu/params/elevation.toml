@@ -47,9 +47,9 @@ pass2 = "diffuse"
 # isofill's thin plate after the second pass (#408): the surface that bends
 # least through the contours, which takes the staircase out of steep slopes,
 # each contour cell held at its line's level carried to the cell's centre.
-# Off until the editor's box solves run it too, or the preview would differ
-# from the build it previews
-on = false
+# On: the build and the editor's box solves both run it, so the preview is
+# the build it previews
+on = true
 # Towards the second pass's membrane: keeps a summit from rising above its
 # last contour. 0.1 is where the spike started, in cells squared
 tension = 0.1

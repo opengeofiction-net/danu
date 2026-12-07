@@ -12,6 +12,7 @@ a river along the middle of it graded from 58 m to 42 m - with two vertices
 left ungraded, so it makes a run of four, a run of one and a run of two.
 """
 
+import dataclasses
 import shutil
 
 import pytest
@@ -51,7 +52,7 @@ def a_valley(graded=True, river=True, contours=CONTOURS):
     return sq
 
 
-def built(sq, tmp_path, name='b', **kw):
+def built(sq, tmp_path, name='b', params=None, **kw):
     from danu.core.square import write_square
     from danu.surface import build
     from danu.surface import params as sp
@@ -59,7 +60,7 @@ def built(sq, tmp_path, name='b', **kw):
     zone = tmp_path / name / 'zone'
     zone.mkdir(parents=True)
     write_square(sq, zone / 'S24E125.osm.xz')
-    result = build.build_dem(zone, tmp_path / name / 'w', sp.load().with_arcsec(3), **kw)
+    result = build.build_dem(zone, tmp_path / name / 'w', params or sp.load().with_arcsec(3), **kw)
     assert result.dem is not None
     return result
 
@@ -218,8 +219,10 @@ def test_a_box_solved_in_the_editor_holds_the_river_as_the_build_does(tmp_path):
 
     from danu.surface import local
     from danu.surface import params as sp
-    r = built(a_valley(), tmp_path)
-    params = sp.load().with_arcsec(3)
+    # the second pass alone, which is local: the plate is not, and its box
+    # is held to 5 cm in test_local_solve
+    params = dataclasses.replace(sp.load().with_arcsec(3), plate=False)
+    r = built(a_valley(), tmp_path, params=params)
     cons, gt = read(r.constraints)
     mask, _ = read(r.drawn_mask)
     surface, _ = read(r.surface)

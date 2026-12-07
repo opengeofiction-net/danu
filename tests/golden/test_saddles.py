@@ -9,6 +9,7 @@ saddle a pit in it. Read as a saddle, its pass is burned down to the 500 m
 contours either side, and the pass reads highest at the saddle.
 """
 
+import dataclasses
 import math
 import shutil
 
@@ -54,7 +55,7 @@ def a_pass(kind='saddle', ele=SADDLE, at=(LON, LAT)):
     return sq, nid
 
 
-def built(sq, tmp_path, name='b'):
+def built(sq, tmp_path, name='b', plate=None):
     from danu.core.square import write_square
     from danu.surface import build
     from danu.surface import params as sp
@@ -63,7 +64,10 @@ def built(sq, tmp_path, name='b'):
     zone.mkdir(parents=True)
     write_square(sq, zone / 'S24E125.osm.xz')
     lines = []
-    r = build.build_dem(zone, tmp_path / name / 'w', sp.load().with_arcsec(3), log=lines.append)
+    p = sp.load().with_arcsec(3)
+    if plate is not None:
+        p = dataclasses.replace(p, plate=plate)
+    r = build.build_dem(zone, tmp_path / name / 'w', p, log=lines.append)
     assert r.dem is not None
     return r, lines
 
@@ -103,7 +107,9 @@ def test_a_saddle_is_the_top_of_its_pass(tmp_path):
     hump: something beside it higher than it."""
     import numpy as np
     r, log = built(a_pass()[0], tmp_path, 'saddle')
-    plain, _ = built(a_pass(kind=None)[0], tmp_path, 'plain')
+    # the pit is the second pass's: the plate, bending least, smooths it out
+    # of a plain spot height too
+    plain, _ = built(a_pass(kind=None)[0], tmp_path, 'plain', plate=False)
     s, gt = read(r.dem)
     p, _ = read(plain.dem)
     along, c = north_south(s, gt)
