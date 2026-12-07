@@ -58,7 +58,7 @@ from ..core.square import (
     parse_ele,
     read_square,
 )
-from . import NODATA, cliff, drawn_mask, held, isofill_lib, land_clamp, saddle, sea_mask
+from . import NODATA, cliff, drawn_mask, held, isofill_lib, land_clamp, plate_lines, saddle, sea_mask
 from .params import Params
 
 gdal.UseExceptions()
@@ -90,6 +90,9 @@ def _pass1_file(work: Path) -> Path:
 NONNUM = ("NOT ((ele GLOB '[0-9]*' OR ele GLOB '-[0-9]*') "
           "AND ele NOT GLOB '*[^-0-9.]*')")
 CREATE = ['TILED=YES', 'COMPRESS=DEFLATE']
+# the lakes burned at their levels, NODATA beyond: rasterise() makes it, the
+# clamp reads it
+LAKE_CELLS = 'lake-cells.tif'
 HELD = 'held'                    # the graded waterways' layer, and their raster's stem
 SADDLE = 'saddle'                # each saddle's pass, as lines burned with the constraints
 CLIFF = 'cliff'                  # each cliff with a top and a height, whose foot is burned
@@ -1158,6 +1161,7 @@ def rasterise(gpkg: Path, grid: Grid, work: Path) -> Path:
     # identical cell for cell. On disk rather than in memory, since the server
     # builds whole zones.
     raw = work / 'cont-raw.tif'
+    (work / LAKE_CELLS).unlink(missing_ok=True)
     # quietly: a level of 37.5 m goes into the Int16 metres as 38, rounded
     # as it always was, and GDAL from 3.12 says so on the terminal - once a
     # build, of a lake's or a spot height's half metre. A failure still raises
@@ -1193,12 +1197,47 @@ def _burn(layers: list[str], raw: Path, gpkg: Path, grid: Grid, work: Path) -> N
             into.FlushCache()
             into = None
             continue
+        if name == 'lake':
+            # burned once, on a raster of their own laid over this one: the
+            # clamp reads the same raster for where the lakes are (#408)
+            _burn_lakes(into, gpkg, work / LAKE_CELLS)
+            into.FlushCache()
+            into = None
+            continue
         # a saddle's pass falls along it, its height the line's Z (-3d)
         by = dict(useZ=True) if name == SADDLE else dict(attribute='ele')
         gdal.Rasterize(into, str(gpkg), options=gdal.RasterizeOptions(
             allTouched=False, layers=[name], **by))
         into.FlushCache()
         into = None
+
+
+def _burn_lakes(into, gpkg: Path, path: Path) -> None:
+    """The lakes at their levels into ``into``, as a Rasterize call into it
+    burns them, cell for cell - by way of ``path``, an Int16 raster of them
+    alone, NODATA beyond, kept for the clamp. A lake of many vertices is most
+    of a burn's time: roantra's inland sea took 0.27 s a 3x3 set, and the
+    clamp burned it again."""
+    cols, rows = into.RasterXSize, into.RasterYSize
+    lk = gdal.GetDriverByName('GTiff').Create(str(path), cols, rows, 1, gdal.GDT_Int16)
+    lk.SetGeoTransform(into.GetGeoTransform())
+    lk.SetProjection(into.GetProjection())
+    lb = lk.GetRasterBand(1)
+    lb.SetNoDataValue(NODATA)
+    lb.Fill(NODATA)
+    gdal.Rasterize(lk, str(gpkg), options=gdal.RasterizeOptions(
+        allTouched=False, layers=['lake'], attribute='ele'))
+    band = into.GetRasterBand(1)
+    step = max(1, (64 << 20) // (2 * cols))   # strips of 64 MB
+    for y in range(0, rows, step):
+        h = min(step, rows - y)
+        lake = lb.ReadAsArray(0, y, cols, h)
+        on = lake != NODATA
+        if on.any():
+            c = band.ReadAsArray(0, y, cols, h)
+            c[on] = lake[on]
+            band.WriteArray(c, 0, y)
+    lk = None
 
 
 def rasterise_held(gpkg: Path, grid: Grid, work: Path) -> Path | None:
@@ -1386,7 +1425,7 @@ def interpolate(cont: Path, mask: Path, water: Path | None, params: Params, work
                 isofill: str = 'isofill', library: bool | None = None, log: Log = _quiet,
                 extra: list[str] | None = None, keep_pass1: bool = False,
                 beyond: set | None = None, held: Path | None = None,
-                wall: Path | None = None) -> Path:
+                wall: Path | None = None, lines: Path | None = None) -> Path:
     """The surface between the constraints, by isofill.
 
     isofill, not ``gdal_fillnodata``: the latter will interpolate from a single
@@ -1449,7 +1488,14 @@ def interpolate(cont: Path, mask: Path, water: Path | None, params: Params, work
     ``held``, given, is ``rasterise_held``'s raster: the graded waterways,
     held at their heights by the second pass and unseen by the first (#372) -
     ``--held`` to the binary, ``held`` to the library. ``wall``, given, is
-    ``rasterise_wall``'s: the cliffs, ``--wall`` and ``wall`` likewise."""
+    ``rasterise_wall``'s: the cliffs, ``--wall`` and ``wall`` likewise.
+
+    With ``params.plate``, isofill's thin plate after the second pass (#408),
+    and ``lines``, given, the GeoPackage whose contours were burned - for the
+    plate to hold each contour cell at its line's level carried to the
+    cell's centre. In core only: the library path counts it in the budget,
+    and where the binary refuses it for memory the surface is built without
+    it and the log says so."""
     if params.pass2 != 'diffuse':
         raise ValueError(f'pass2 = {params.pass2!r}: isofill implements only "diffuse" ("linear" was removed)')
     out = work / 'rounded.tif'
@@ -1474,7 +1520,7 @@ def interpolate(cont: Path, mask: Path, water: Path | None, params: Params, work
         if lib is not None:
             ds = gdal.Open(str(cont))
             cols, rows = ds.RasterXSize, ds.RasterYSize
-            mb = lib.whole_mb(cols, rows)
+            mb = lib.whole_mb(cols, rows) + (lib.plate_mb(cols, rows) if params.plate else 0)
             if mb > budget:
                 if library is True:
                     raise isofill_lib.IsofillError(f'{cols}x{rows} needs {mb:.0f} MB in core, above {budget}; the binary bands it')
@@ -1482,7 +1528,7 @@ def interpolate(cont: Path, mask: Path, water: Path | None, params: Params, work
             else:
                 return _interpolate_library(lib, ds, cont, mask, water, params, out, log,
                                             _pass1_file(work) if keep_pass1 else None, beyond=beyond,
-                                            held=held, wall=wall)
+                                            held=held, wall=wall, lines=lines)
     try:
         isofill_lib.check_binary(isofill)
     except isofill_lib.IsofillError as e:
@@ -1515,7 +1561,7 @@ def interpolate(cont: Path, mask: Path, water: Path | None, params: Params, work
         o = ds = None
         mask, extra = edged, ['--no-edge-void', *(extra or [])]
     return _interpolate_binary(cont, mask, water, params, out, isofill, extra, log,
-                               budget=budget, held=held, wall=wall)
+                               budget=budget, held=held, wall=wall, lines=lines)
 
 
 def _bounds(ds) -> tuple[int, int, int, int]:
@@ -1552,7 +1598,7 @@ def _same_grid(a, b, a_path: Path, b_path: Path) -> None:
 def _interpolate_library(lib, ds, cont: Path, mask: Path, water: Path | None, params: Params,
                          out: Path, log: Log, pass1: Path | None = None,
                          beyond: set | None = None, held: Path | None = None,
-                         wall: Path | None = None) -> Path:
+                         wall: Path | None = None, lines: Path | None = None) -> Path:
     """The library call, with the rasters read to arrays and the surface written
     as the binary writes it: Float32, ZSTD, the float predictor. This is the
     in-core branch of isofill.c's own main(), which is isofill_run()."""
@@ -1581,10 +1627,16 @@ def _interpolate_library(lib, ds, cont: Path, mask: Path, water: Path | None, pa
         _same_grid(ds, l_ds, cont, wall)
         wl = l_ds.GetRasterBand(1).ReadAsArray()
         l_ds = None
+    plate = ln = None
+    if params.plate:
+        plate = _plate_of(params)
+        if lines is not None:
+            ln = plate_lines.read(lines, ds.GetGeoTransform())
     result = lib.run(cons, params, mask=m, water=w, nodata=nodata, keep_pass1=pass1 is not None,
-                     edge_void=beyond is None, held=h, wall=wl)
+                     edge_void=beyond is None, held=h, wall=wl, plate=plate, lines=ln)
     surface, filled = result[0], result[1]
-    log(f'  isofill {lib.version} as a library: pass 1 set {filled:,} of {cons.size:,} cells')
+    log(f'  isofill {lib.version} as a library: pass 1 set {filled:,} of {cons.size:,} cells'
+        + (f'; thin plate, band {plate.band}, {len(ln) if ln is not None else 0:,} lines' if plate else ''))
     if pass1 is not None:
         # the first pass is nearly all of the fill, so the alternative is
         # running the whole thing again to read it
@@ -1604,7 +1656,8 @@ def _interpolate_library(lib, ds, cont: Path, mask: Path, water: Path | None, pa
 
 def _interpolate_binary(cont: Path, mask: Path, water: Path | None, params: Params, out: Path,
                         isofill: str, extra: list[str] | None = None, log: Log = _quiet,
-                        *, budget: int, held: Path | None = None, wall: Path | None = None) -> Path:
+                        *, budget: int, held: Path | None = None, wall: Path | None = None,
+                        lines: Path | None = None) -> Path:
     """The binary, with the flags the build sets and no others.
 
     What isofill may hold is a budget, not a peak. The two passes decide
@@ -1642,14 +1695,23 @@ def _interpolate_binary(cont: Path, mask: Path, water: Path | None, params: Para
         cmd += ['--held', str(held)]
     if wall is not None:
         cmd += ['--wall', str(wall)]
-    cmd += list(extra or [])
-    cmd += [str(cont), str(out)]
+    plate: list[str] = []
+    if params.plate:
+        plate = _plate_of(params).flags() + (['--lines', str(lines)] if lines is not None else [])
+    tail = list(extra or []) + [str(cont), str(out)]
     # which of the two ran, in the zone's own log. The library and the binary
     # are held equal cell for cell by the golden test, so this is not a warning
     # - but a build that silently changed code path between one night and the
     # next would be a bad thing to have to work out afterwards
-    log(f'  isofill as the binary: {isofill}')
-    run = subprocess.run(cmd, capture_output=True, text=True)
+    log(f'  isofill as the binary: {isofill}' + (', thin plate' if plate else ''))
+    run = subprocess.run(cmd + plate + tail, capture_output=True, text=True)
+    if plate and run.returncode != 0 and 'in core only' in run.stderr:
+        # the plate is six floats a cell more, in core only, and a zone too
+        # big to hold that has its surface without it rather than none
+        log('  WARNING: too large for the thin plate in core, so built without it')
+        plate = []
+        run = subprocess.run(cmd + tail, capture_output=True, text=True)
+    cmd = cmd + plate + tail
     if run.returncode != 0:
         # isofill answers a flag it does not take with its whole usage text,
         # which says nothing about which flag; interpolate's check_binary is
@@ -1657,6 +1719,12 @@ def _interpolate_binary(cont: Path, mask: Path, water: Path | None, params: Para
         err = run.stderr.split('usage: isofill', 1)[0].strip() or 'it printed its usage: a flag it does not take'
         raise RuntimeError(f'isofill failed ({run.returncode}): {err[-2000:]}\n{" ".join(cmd)}')
     return out
+
+def _plate_of(params: Params) -> isofill_lib.Plate:
+    """The plate's settings for isofill, at the params' resolution."""
+    return isofill_lib.Plate(tension=params.plate_tension, band=params.plate_band,
+                             kink=params.plate_kink, steps=params.plate_steps)
+
 
 def clamp(rounded: Path, cont: Path, water: Path | None, work: Path, log: Log = _quiet,
           params: Params | None = None) -> Path:
@@ -1671,8 +1739,13 @@ def clamp(rounded: Path, cont: Path, water: Path | None, work: Path, log: Log = 
     if out.exists():
         out.unlink()
     dry = work / DRY_MASK
+    plate = bool(params is not None and params.plate)
+    lakes = None
+    if plate and (work / LAKE_CELLS).exists():
+        lakes = work / LAKE_CELLS
     land_clamp.clamp(str(rounded), str(cont), str(out), str(water) if water else None,
-                     log=log, params=params, dry_path=str(dry) if dry.exists() else None)
+                     log=log, params=params, dry_path=str(dry) if dry.exists() else None,
+                     plate=plate, lake_path=str(lakes) if lakes is not None else None)
     return out
 
 
@@ -1774,7 +1847,7 @@ def build_dem(zone_dir: Path, work: Path, params: Params, names: Iterable[Square
         pass1.unlink()                       # never a previous build's
     rounded = interpolate(cont, mask, wmask, params, work, isofill, library, log, extra, keep_pass1,
                           beyond=set(beyond) if beyond is not None else None, held=held_tif,
-                          wall=wall_tif)
+                          wall=wall_tif, lines=gpkg)
     stage('clamp')
     dem = clamp(rounded, cont, wmask, work, log, params)
     return Result(dem, grid, squares, gpkg, cont, mask, wmask, surface=rounded,
