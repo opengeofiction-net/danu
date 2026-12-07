@@ -117,7 +117,8 @@ def clamp(dem_path, cont_path, out_path, water_path=None, log=None, params=None,
     which holds a contour cell at its line's level carried to the cell's
     centre rather than at the level (#408). Those cells keep the plate's
     value; what goes back is a contour drawn at zero, and every burned cell
-    inside a lake (``lake_path``, the lakes burned on this grid), whose
+    inside a lake (``lake_path``, the lakes burned at their levels on this
+    grid, NODATA beyond), whose
     shore the plate may have moved below the water."""
     say = log if log is not None else (lambda *a: None)
     dem_ds, dem_band = open_band(dem_path)
@@ -274,7 +275,7 @@ def clamp(dem_path, cont_path, out_path, water_path=None, log=None, params=None,
         if plate:
             back = burned & (c == 0)
             if lake_band is not None:
-                back |= burned & lake_band.ReadAsArray(0, y, cols, h).astype(bool)
+                back |= burned & (lake_band.ReadAsArray(0, y, cols, h) != NODATA)
             d[back] = c[back]
         else:
             d[burned] = c[burned]

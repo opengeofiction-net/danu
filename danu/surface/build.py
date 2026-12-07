@@ -90,6 +90,9 @@ def _pass1_file(work: Path) -> Path:
 NONNUM = ("NOT ((ele GLOB '[0-9]*' OR ele GLOB '-[0-9]*') "
           "AND ele NOT GLOB '*[^-0-9.]*')")
 CREATE = ['TILED=YES', 'COMPRESS=DEFLATE']
+# the lakes burned at their levels, NODATA beyond: rasterise() makes it, the
+# clamp reads it
+LAKE_CELLS = 'lake-cells.tif'
 HELD = 'held'                    # the graded waterways' layer, and their raster's stem
 SADDLE = 'saddle'                # each saddle's pass, as lines burned with the constraints
 CLIFF = 'cliff'                  # each cliff with a top and a height, whose foot is burned
@@ -1158,6 +1161,7 @@ def rasterise(gpkg: Path, grid: Grid, work: Path) -> Path:
     # identical cell for cell. On disk rather than in memory, since the server
     # builds whole zones.
     raw = work / 'cont-raw.tif'
+    (work / LAKE_CELLS).unlink(missing_ok=True)
     # quietly: a level of 37.5 m goes into the Int16 metres as 38, rounded
     # as it always was, and GDAL from 3.12 says so on the terminal - once a
     # build, of a lake's or a spot height's half metre. A failure still raises
@@ -1193,12 +1197,47 @@ def _burn(layers: list[str], raw: Path, gpkg: Path, grid: Grid, work: Path) -> N
             into.FlushCache()
             into = None
             continue
+        if name == 'lake':
+            # burned once, on a raster of their own laid over this one: the
+            # clamp reads the same raster for where the lakes are (#408)
+            _burn_lakes(into, gpkg, work / LAKE_CELLS)
+            into.FlushCache()
+            into = None
+            continue
         # a saddle's pass falls along it, its height the line's Z (-3d)
         by = dict(useZ=True) if name == SADDLE else dict(attribute='ele')
         gdal.Rasterize(into, str(gpkg), options=gdal.RasterizeOptions(
             allTouched=False, layers=[name], **by))
         into.FlushCache()
         into = None
+
+
+def _burn_lakes(into, gpkg: Path, path: Path) -> None:
+    """The lakes at their levels into ``into``, as a Rasterize call into it
+    burns them, cell for cell - by way of ``path``, an Int16 raster of them
+    alone, NODATA beyond, kept for the clamp. A lake of many vertices is most
+    of a burn's time: roantra's inland sea took 0.27 s a 3x3 set, and the
+    clamp burned it again."""
+    cols, rows = into.RasterXSize, into.RasterYSize
+    lk = gdal.GetDriverByName('GTiff').Create(str(path), cols, rows, 1, gdal.GDT_Int16)
+    lk.SetGeoTransform(into.GetGeoTransform())
+    lk.SetProjection(into.GetProjection())
+    lb = lk.GetRasterBand(1)
+    lb.SetNoDataValue(NODATA)
+    lb.Fill(NODATA)
+    gdal.Rasterize(lk, str(gpkg), options=gdal.RasterizeOptions(
+        allTouched=False, layers=['lake'], attribute='ele'))
+    band = into.GetRasterBand(1)
+    step = max(1, (64 << 20) // (2 * cols))   # strips of 64 MB
+    for y in range(0, rows, step):
+        h = min(step, rows - y)
+        lake = lb.ReadAsArray(0, y, cols, h)
+        on = lake != NODATA
+        if on.any():
+            c = band.ReadAsArray(0, y, cols, h)
+            c[on] = lake[on]
+            band.WriteArray(c, 0, y)
+    lk = None
 
 
 def rasterise_held(gpkg: Path, grid: Grid, work: Path) -> Path | None:
@@ -1688,7 +1727,7 @@ def _plate_of(params: Params) -> isofill_lib.Plate:
 
 
 def clamp(rounded: Path, cont: Path, water: Path | None, work: Path, log: Log = _quiet,
-          params: Params | None = None, gpkg: Path | None = None) -> Path:
+          params: Params | None = None) -> Path:
     """Sea to zero, land never zero, the constraints back untouched, written as
     the published DEM is written.
 
@@ -1702,35 +1741,11 @@ def clamp(rounded: Path, cont: Path, water: Path | None, work: Path, log: Log = 
     dry = work / DRY_MASK
     plate = bool(params is not None and params.plate)
     lakes = None
-    if plate and gpkg is not None:
-        lakes = _lake_cells(gpkg, cont, work)
+    if plate and (work / LAKE_CELLS).exists():
+        lakes = work / LAKE_CELLS
     land_clamp.clamp(str(rounded), str(cont), str(out), str(water) if water else None,
                      log=log, params=params, dry_path=str(dry) if dry.exists() else None,
                      plate=plate, lake_path=str(lakes) if lakes is not None else None)
-    return out
-
-
-def _lake_cells(gpkg: Path, cont: Path, work: Path) -> Path | None:
-    """The cells whose centres the lakes cover, on the constraints' grid - for
-    the clamp to put back at the level the plate's lines may have moved
-    them from. None without a lake layer."""
-    src = ogr.Open(str(gpkg))
-    has = src is not None and src.GetLayerByName('lake') is not None
-    src = None
-    if not has:
-        return None
-    ds = gdal.Open(str(cont))
-    out = work / 'lake-cells.tif'
-    o = gdal.GetDriverByName('GTiff').Create(str(out), ds.RasterXSize, ds.RasterYSize, 1, gdal.GDT_Byte,
-                                             options=['TILED=YES', 'COMPRESS=DEFLATE'])
-    o.SetGeoTransform(ds.GetGeoTransform())
-    o.SetProjection(ds.GetProjection())
-    o.GetRasterBand(1).Fill(0)
-    ds = None
-    with gdal.quiet_errors():
-        gdal.Rasterize(o, str(gpkg), options=gdal.RasterizeOptions(
-            layers=['lake'], burnValues=[1], allTouched=False))
-    o = None
     return out
 
 
@@ -1834,7 +1849,7 @@ def build_dem(zone_dir: Path, work: Path, params: Params, names: Iterable[Square
                           beyond=set(beyond) if beyond is not None else None, held=held_tif,
                           wall=wall_tif, lines=gpkg)
     stage('clamp')
-    dem = clamp(rounded, cont, wmask, work, log, params, gpkg=gpkg)
+    dem = clamp(rounded, cont, wmask, work, log, params)
     return Result(dem, grid, squares, gpkg, cont, mask, wmask, surface=rounded,
                   envelopes=work / 'drawn.geojson', blank=blank, held=held_tif, wall=wall_tif)
 
