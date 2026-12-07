@@ -37,6 +37,10 @@ from .params import Params
 EXPECTED_VERSION = '0.17.0'
 # isofill_plate_mb's tile, ISOFILL_PLATE_TILE
 PLATE_TILE = 64
+# isofill_core_mb's layers and the margin its answer is taken with,
+# ISOFILL_MB_* in isofill.h (held equal to it by tests/test_params.py)
+MB_MASK, MB_WATER, MB_HELD, MB_WALL = 1, 2, 4, 8
+MB_MARGIN = 1.2
 NO_ELEV = -32768                     # ISOFILL_NO_ELEV in isofill.h
 LIB_NAMES = ('libisofill.dll',) if sys.platform == 'win32' else ('libisofill.so',)
 
@@ -225,6 +229,8 @@ class Isofill:
             lib.isofill_params_default.argtypes = [ctypes.POINTER(_Params)]
             lib.isofill_whole_mb.restype = ctypes.c_double
             lib.isofill_whole_mb.argtypes = [ctypes.c_int, ctypes.c_int]
+            lib.isofill_core_mb.restype = ctypes.c_double
+            lib.isofill_core_mb.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_uint, ctypes.c_double]
             lib.isofill_run.restype = ctypes.c_longlong
             lib.isofill_run.argtypes = [
                 ctypes.POINTER(ctypes.c_float), ctypes.c_int, ctypes.c_double,
@@ -483,6 +489,13 @@ class Isofill:
         choosing to band - the binary's own function, so the two cannot
         disagree about where banding begins."""
         return float(self.lib.isofill_whole_mb(cols, rows))
+
+    def core_mb(self, cols: int, rows: int, layers: int, plate_mb: float = 0) -> float:
+        """The in-core fill's peak, as isofill reckons it: the caller's
+        arrays for the ``layers`` given (MB_*) and the larger of the first
+        pass's and the plate's (``plate_mb``, 0 without it). GDAL's block
+        cache and the margin are the caller's to add."""
+        return float(self.lib.isofill_core_mb(cols, rows, layers, plate_mb))
 
     def plate_mb(self, cols: int, rows: int, tiles: np.ndarray | None = None) -> float:
         """What the thin plate adds, as the binary reckons it: a pin byte

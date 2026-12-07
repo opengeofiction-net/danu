@@ -103,18 +103,19 @@ def _quiet(_: str) -> None:
     pass
 
 
-# How much of a machine the fill may take. isofill's measured peak is 1.06
-# times the budget it is given, and GDAL's block cache and the rasterisation
-# sit outside that, so half the machine leaves room for both and for everything
-# else the mapper has open.
-MEM_SHARE = 0.5
+# How much of a machine the fill may take. What is compared with it is
+# isofill's honest peak with GDAL's block cache, and a fifth more (isofill
+# 0.17.0); it was half the machine while the reckoning was half the peak. Three
+# quarters leaves a quarter for everything else the mapper has open, and lets
+# util (36 GB, 24 of it guaranteed) use the file's 22000.
+MEM_SHARE = 0.75
 
 
 def machine_mb() -> float | None:
     """How much memory this machine has, in megabytes, or None where it cannot
     be told.
 
-    ``max_mem_mb`` in elevation.toml is 18500 because that is what fits inside
+    ``max_mem_mb`` in elevation.toml is 22000, which keeps the peak near
     util's guaranteed 24 GB. It is the server's number, and the editor was
     using it too, on whatever a mapper happens to have.
 
@@ -1520,9 +1521,10 @@ def interpolate(cont: Path, mask: Path, water: Path | None, params: Params, work
         if lib is not None:
             ds = gdal.Open(str(cont))
             cols, rows = ds.RasterXSize, ds.RasterYSize
-            mb = lib.whole_mb(cols, rows)
-            if params.plate:
-                mb += _plate_mb(lib, ds, held, budget - mb)
+            layers = (isofill_lib.MB_MASK | (isofill_lib.MB_WATER if water is not None else 0)
+                      | (isofill_lib.MB_HELD if held is not None else 0)
+                      | (isofill_lib.MB_WALL if wall is not None else 0))
+            mb = _core_mb(lib, ds, layers, held, params.plate, budget)
             if mb > budget:
                 if library is True:
                     raise isofill_lib.IsofillError(f'{cols}x{rows} needs {mb:.0f} MB in core, above {budget}; the binary bands it')
@@ -1597,16 +1599,32 @@ def _same_grid(a, b, a_path: Path, b_path: Path) -> None:
         raise ValueError(f'{b_path.name} is not on {a_path.name}\'s grid: origin off by {off_by:g} cells')
 
 
-def _plate_mb(lib: isofill_lib.Isofill, cont, held: Path | None, room: float) -> float:
-    """What the thin plate adds in core, as the binary reckons it before
-    choosing to go out of core. Every tile's vectors where that fits in
-    ``room`` anyway - an editor's set always does, and pays nothing for the
-    asking. Otherwise the tiles it can write, found as the binary finds them:
-    the constraints, ``cont`` (open), and the held values, 64 rows at a time."""
+def _core_mb(lib: isofill_lib.Isofill, cont, layers: int, held: Path | None, plate: bool,
+             budget: float) -> float:
+    """What the library would take in core for the constraints ``cont``
+    (open), as the binary reckons it before choosing to band: isofill's
+    peak for the layers and the plate, GDAL's block cache, which reading
+    the rasters fills, and the margin, ISOFILL_MB_MARGIN. The plate counted
+    for every tile where that fits anyway - an editor's set always does,
+    and pays nothing for the asking - and otherwise for the tiles it can
+    write (``_plate_mb``)."""
     cols, rows = cont.RasterXSize, cont.RasterYSize
-    most = lib.plate_mb(cols, rows)
-    if most <= room:
-        return most
+    cache = gdal.GetCacheMax() / (1024 * 1024)
+
+    def total(plate_mb: float) -> float:
+        return (lib.core_mb(cols, rows, layers, plate_mb) + cache) * isofill_lib.MB_MARGIN
+
+    if not plate:
+        return total(0)
+    mb = total(lib.plate_mb(cols, rows))
+    return mb if mb <= budget else total(_plate_mb(lib, cont, held))
+
+
+def _plate_mb(lib: isofill_lib.Isofill, cont, held: Path | None) -> float:
+    """What the thin plate takes in core, as the binary reckons it: for the
+    tiles it can write, found as the binary finds them - the constraints,
+    ``cont`` (open), and the held values, 64 rows at a time."""
+    cols, rows = cont.RasterXSize, cont.RasterYSize
     t = isofill_lib.PLATE_TILE
     tiles = np.zeros(((rows + t - 1) // t, (cols + t - 1) // t), dtype=np.uint8)
     hd = gdal.Open(str(held)) if held is not None else None
@@ -1701,10 +1719,11 @@ def _interpolate_binary(cont: Path, mask: Path, water: Path | None, params: Para
     figures were made honest - the banded first pass also holds the whole output
     array, and the second pass holds both mask rasters - the measured peak on
     zone-axian is 1.06 times the budget, so it is close to the real ceiling
-    rather than a number to multiply. 18500 clears every zone's second pass, the
-    largest then being zone-yuethon at 18104 MB, and puts the peak near 19.6 GB:
-    inside util's guaranteed 24 without leaning on the balloon, which the host
-    can reclaim mid-run. Below it the big zones fall to the second pass's
+    rather than a number to multiply. 18500 cleared every zone's second pass,
+    the largest then being zone-yuethon at 18104 MB. That was the banded path; the in-core
+    path's reckoning was the first pass's arrays alone, about half its peak,
+    until isofill 0.17.0's isofill_core_mb, taken with GDAL's cache and a
+    fifth more. Below the budget the big zones fall to the second pass's
     out-of-core path. Up to isofill 0.11.0 that was an approximation - at
     15000, zone-axian took it and came out with a different sea; since 0.12.0
     it is the same answer, slower where memory is short."""
@@ -1712,7 +1731,7 @@ def _interpolate_binary(cont: Path, mask: Path, water: Path | None, params: Para
            # Keyword and required, both deliberately. Defaulting it to the
            # file's number would let a caller quietly reintroduce the thing
            # this exists to stop, and defaulting it to 0 is no safer: isofill
-           # takes the whole raster in core when whole_mb <= max_mem, so a
+           # takes the whole raster in core when its reckoning <= max_mem, so a
            # budget of zero silently bands everything and pages to disk where
            # it need not. There is no value that means "not decided".
            '--max-mem', str(budget),

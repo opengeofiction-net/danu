@@ -535,7 +535,7 @@ def test_the_kept_first_pass_has_one_name_and_three_users_of_it(tmp_path, monkey
 
 
 def test_the_fill_is_held_to_what_the_machine_has_not_what_the_server_has(monkeypatch, tmp_path):
-    """max_mem_mb is 18500 because that is what fits inside util's guaranteed
+    """max_mem_mb is 22000, which keeps the peak near util's guaranteed
     24 GB. The editor was using the same number: on a 15 GB laptop isofill was
     asked whether a 10801x7201 raster fitted in core, answered yes against a
     budget the machine did not have, and took the machine down with it - which
@@ -545,7 +545,7 @@ def test_the_fill_is_held_to_what_the_machine_has_not_what_the_server_has(monkey
     from danu.surface import build, params
 
     p = params.load()
-    assert p.max_mem_mb == 18500, 'the file no longer carries the server budget'
+    assert p.max_mem_mb == 22000, 'the file no longer carries the server budget'
 
     # the machine's size, not its free memory: a budget taken from what happens
     # to be free would band a raster on Tuesday that it held whole on Monday,

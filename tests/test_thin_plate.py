@@ -175,7 +175,7 @@ def test_the_library_and_the_binary_agree_with_the_plate_and_its_lines(tmp_path,
 def test_the_plate_is_reckoned_for_the_tiles_it_can_write(tmp_path):
     """Six floats a cell only within two tiles of a value: a raster of 20 by
     10 tiles with one contour cell is reckoned 25 tiles of vectors, not 200 -
-    and every tile, without asking, where that fits anyway."""
+    and every tile, without the scan, where that fits the budget anyway."""
     lib = _lib()
     t = isofill_lib.PLATE_TILE
     cols, rows = 20 * t, 10 * t
@@ -186,13 +186,23 @@ def test_the_plate_is_reckoned_for_the_tiles_it_can_write(tmp_path):
     every = lib.plate_mb(cols, rows)
     base = cols * rows * (1 + 8 / 3) / (1024 * 1024)
     assert every == pytest.approx(base + cols * rows * 24 / (1024 * 1024))
-    assert build._plate_mb(lib, ds, None, room=every) == every
-    assert build._plate_mb(lib, ds, None, room=0) == pytest.approx(base + 25 * t * t * 24 / (1024 * 1024))
-    # a held value counts as a constraint does: a second patch of 25
+    one = base + 25 * t * t * 24 / (1024 * 1024)
+    assert build._plate_mb(lib, ds, None) == pytest.approx(one)
+    # a held value counts as a constraint does: a second patch of 9 at the corner
     held = np.full((rows, cols), np.nan, np.float32)
     held[1, 1] = 50.0
     hp = _write(tmp_path / 'h.tif', held, gdal.GDT_Float32, None)
-    assert build._plate_mb(lib, ds, hp, room=0) == pytest.approx(base + (25 + 9) * t * t * 24 / (1024 * 1024))
+    assert build._plate_mb(lib, ds, hp) == pytest.approx(base + (25 + 9) * t * t * 24 / (1024 * 1024))
+    # what the library is charged: isofill's peak, the cache, the margin; the
+    # plate's every tile where it fits, its scanned tiles where it does not
+    layers = isofill_lib.MB_MASK | isofill_lib.MB_WATER
+    cache = gdal.GetCacheMax() / (1024 * 1024)
+    whole = (lib.core_mb(cols, rows, layers, every) + cache) * isofill_lib.MB_MARGIN
+    scanned = (lib.core_mb(cols, rows, layers, one) + cache) * isofill_lib.MB_MARGIN
+    plain = (lib.core_mb(cols, rows, layers) + cache) * isofill_lib.MB_MARGIN
+    assert build._core_mb(lib, ds, layers, None, False, 0) == pytest.approx(plain)
+    assert build._core_mb(lib, ds, layers, None, True, whole) == pytest.approx(whole)
+    assert build._core_mb(lib, ds, layers, None, True, whole - 1) == pytest.approx(scanned)
 
 
 def test_the_clamp_keeps_what_the_lines_moved_and_puts_back_zero_and_lakes(tmp_path):
