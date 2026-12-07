@@ -101,6 +101,20 @@ def temp_raster(path, cols, rows, gt, proj, dtype=gdal.GDT_Byte):
     return ds
 
 
+def plate_kept(surface: np.ndarray, constraints: np.ndarray, lake: np.ndarray | None) -> np.ndarray:
+    """The burned cells a clamp with the thin plate leaves at the plate's
+    value (#408): a contour above zero, outside every lake, that the plate
+    holds within ``PLATE_SHIFT`` of its level - its line carried to the
+    cell's centre. Every other burned cell goes back to its level: a 0 m line,
+    a lake's cells, and anything the surface does not hold near it."""
+    from .isofill_lib import PLATE_SHIFT
+    keep = (constraints != NODATA) & (constraints > 0)
+    keep &= np.abs(surface - constraints) <= PLATE_SHIFT + 0.5
+    if lake is not None:
+        keep &= ~lake
+    return keep
+
+
 def clamp(dem_path, cont_path, out_path, water_path=None, log=None, params=None, dry_path=None,
           plate=False, lake_path=None):
     """The interpolated raster made publishable: sea to exactly zero, land
@@ -116,10 +130,10 @@ def clamp(dem_path, cont_path, out_path, water_path=None, log=None, params=None,
     ``plate``: the surface is isofill's thin plate with the contour lines,
     which holds a contour cell at its line's level carried to the cell's
     centre rather than at the level (#408). Those cells keep the plate's
-    value; what goes back is a contour drawn at zero, and every burned cell
-    inside a lake (``lake_path``, the lakes burned at their levels on this
-    grid, NODATA beyond), whose
-    shore the plate may have moved below the water."""
+    value, as ``plate_kept`` says; the rest go back - a contour drawn at zero,
+    every burned cell inside a lake (``lake_path``, the lakes burned at their
+    levels on this grid, NODATA beyond), whose shore the plate may have moved
+    below the water, and anything the plate did not hold near its level."""
     say = log if log is not None else (lambda *a: None)
     dem_ds, dem_band = open_band(dem_path)
     cont_ds, cont_band = open_band(cont_path)
@@ -253,6 +267,7 @@ def clamp(dem_path, cont_path, out_path, water_path=None, log=None, params=None,
     for y, h in strips(rows, cols):
         d = dem_band.ReadAsArray(0, y, cols, h)
         c = cont_band.ReadAsArray(0, y, cols, h)
+        s = d.copy() if plate else None
         sea = sea_band.ReadAsArray(0, y, cols, h).astype(bool)
         if water_band is not None:
             wm = water_band.ReadAsArray(0, y, cols, h).astype(bool)
@@ -272,13 +287,11 @@ def clamp(dem_path, cont_path, out_path, water_path=None, log=None, params=None,
         # anything the squares burned is authoritative and goes back untouched,
         # so a contour or a coastline drawn at zero stays at zero
         burned = c != NODATA
+        d[burned] = c[burned]
         if plate:
-            back = burned & (c == 0)
-            if lake_band is not None:
-                back |= burned & (lake_band.ReadAsArray(0, y, cols, h) != NODATA)
-            d[back] = c[back]
-        else:
-            d[burned] = c[burned]
+            lake = lake_band.ReadAsArray(0, y, cols, h) != NODATA if lake_band is not None else None
+            keep = plate_kept(s, c, lake)
+            d[keep] = np.maximum(s[keep], np.float32(1))
 
         out_band.WriteArray(d, 0, y)
         n_sea += int((d == 0).sum())

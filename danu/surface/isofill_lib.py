@@ -42,6 +42,12 @@ class IsofillError(RuntimeError):
     pass
 
 
+# isofill's plate_shift, which danu leaves at the library's default: the
+# furthest the lines move a contour cell from its level. The clamps keep a
+# contour cell the plate holds within it, and put back one beyond it
+PLATE_SHIFT = 12.5
+
+
 class _Params(ctypes.Structure):
     """isofill_params, every field: isofill_params_default writes them all,
     so a structure short of the library's is memory it does not own."""
