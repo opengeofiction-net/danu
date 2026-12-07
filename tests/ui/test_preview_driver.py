@@ -116,6 +116,9 @@ class FakeContours:
     def burn_wall(self, gt, box):
         return None
 
+    def burn_lakes(self, gt, box):
+        return None                     # for the clamp with the plate (#408)
+
     # saddles' passes (#191), by (square, node id)
     def saddle_lines(self, square, node_id):
         return self.saddles.get((square, node_id), [])
@@ -635,6 +638,9 @@ def test_the_clamp_sees_the_contour_that_was_just_drawn(qtbot, monkeypatch):
             a = np.full(box.shape, NODATA, np.float32)
             a[box.shape[0] // 2, :] = NEW_ELE        # a contour across the window
             return a
+
+        def burn_lakes(self, gt, box):
+            return None
 
     kept.contours = BurnsTheNewContour()
     # the fill guessed something else entirely for that ground

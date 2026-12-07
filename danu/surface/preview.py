@@ -782,19 +782,19 @@ def clamp_patch(surface: np.ndarray, constraints: np.ndarray,
     with its own burned value, which is zero.
 
     ``plate``: the surface is the thin plate with its lines, and a contour
-    cell keeps the plate's value, as in ``land_clamp.clamp`` - what goes back
-    is a contour at zero and a burned cell inside a lake (``lakes``).
+    cell keeps the plate's value as ``land_clamp.plate_kept`` says, and the
+    rest go back - a contour at zero, a burned cell inside a lake
+    (``lakes``), anything the surface does not hold near its level.
     """
-    d = np.maximum(surface.astype(np.float32), np.float32(1))
+    s = surface.astype(np.float32)
+    d = np.maximum(s, np.float32(1))
     d[kept_dem == 0] = 0
     burned = constraints != NODATA
+    d[burned] = constraints[burned]
     if plate:
-        back = burned & (constraints == 0)
-        if lakes is not None:
-            back |= burned & lakes
-        d[back] = constraints[back]
-    else:
-        d[burned] = constraints[burned]
+        from .land_clamp import plate_kept
+        keep = plate_kept(s, constraints, None if lakes is None else lakes.astype(bool))
+        d[keep] = np.maximum(s[keep], np.float32(1))
     return d
 
 
