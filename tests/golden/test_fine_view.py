@@ -114,6 +114,84 @@ def test_a_view_is_within_a_metre_of_the_whole_1_arcsecond_build(both):
     assert worst_dem <= 1.0, f'the DEM is {worst_dem:.3f} m from the whole build'
 
 
+@pytest.fixture(scope='module')
+def both_plate(tmp_path_factory):
+    """``both`` with the thin plate on (#408), at 3 arcseconds and at 1."""
+    import dataclasses
+
+    import numpy as np
+
+    from danu.surface import build, fine
+    from danu.surface.preview import Band, Contours
+
+    tmp = tmp_path_factory.mktemp('fineplate')
+    zone = tmp / 'zone'
+    zone.mkdir()
+    shutil.copy(SQUARE, zone / SQUARE.name)
+    coarse_params = dataclasses.replace(lock_params(), plate=True)
+    fine_params = coarse_params.with_arcsec(1)
+    r3 = build.build_dem(zone, tmp / 'w3', coarse_params)
+    r1 = build.build_dem(zone, tmp / 'w1', fine_params)
+    g1 = build.Grid(r3.grid.west, r3.grid.east, r3.grid.south, r3.grid.north, 1.0)
+    view = fine.Fine(fine.Grid.of(g1), fine.Grid.of(r3.grid), Contours(r3.contours_gpkg),
+                     Band.open(r3.surface, np.float32), Band.open(r3.dem, np.float32),
+                     fine_params, gpkg=r3.contours_gpkg)
+
+    def read(path):
+        ds = gdal.Open(str(path))            # held: the band dies with it
+        return ds.GetRasterBand(1).ReadAsArray()
+
+    return {'view': view, 'dem': read(r1.dem).astype(np.float64),
+            'surface': read(r1.surface).astype(np.float64), 'gpkg': r3.contours_gpkg}
+
+
+def test_the_editors_lines_are_the_builds(both_plate):
+    """The lines the editor hands the plate, read off its contour layer in
+    memory, are the ones the build read from the GeoPackage: the same lines,
+    points and levels."""
+    import numpy as np
+
+    from danu.surface import plate_lines
+    from danu.surface.local import Box
+
+    f = both_plate['view']
+    rows, cols = f.fine.shape
+    mine = f.contours.lines(f.fine.gt, Box(0, 0, cols - 1, rows - 1))
+    theirs = plate_lines.read(both_plate['gpkg'], f.fine.gt)
+    assert len(mine) == len(theirs) > 0
+
+    def key(ln):
+        starts = np.concatenate([[0], np.cumsum(ln.points)[:-1]])
+        xy = ln.xy.reshape(-1, 2)
+        return sorted((float(lev), int(n), round(float(xy[s, 0]), 6), round(float(xy[s, 1]), 6))
+                      for lev, n, s in zip(ln.level, ln.points, starts, strict=True))
+    assert key(mine) == key(theirs)
+
+
+def test_with_the_plate_a_view_is_near_the_whole_1_arcsecond_build(both_plate):
+    """The same fifty screens with the thin plate on. Held two deep at the
+    3 arcsecond plate's surface, the view's plate is within 0.081 m of the
+    whole 1 arcsecond build's - its rim is two and a half radii out, and
+    what the plate carries in from it has all but died away - and the DEM
+    within the clamp's metre, as without."""
+    import numpy as np
+
+    from danu.surface.local import Box
+
+    f = both_plate['view']
+    rows, cols = f.fine.shape
+    ly, lx = np.nonzero(both_plate['dem'] > 0)
+    worst_fill = worst_dem = 0.0
+    for i in np.random.default_rng(1).choice(len(ly), 50, replace=False):
+        cy, cx = int(ly[i]), int(lx[i])
+        v = Box(max(0, cx - 125), max(0, cy - 75), min(cols - 1, cx + 124), min(rows - 1, cy + 74))
+        dem, surface = f.view(v)
+        worst_fill = max(worst_fill, float(np.abs(surface - both_plate['surface'][v.slice]).max()))
+        worst_dem = max(worst_dem, float(np.abs(dem - both_plate['dem'][v.slice]).max()))
+    assert worst_fill < 0.2, f'the fill is {worst_fill:.3f} m from the whole build'
+    assert worst_dem <= 1.0, f'the DEM is {worst_dem:.3f} m from the whole build'
+
+
 def held(shape, view, rim=50.0, water=None, sea=False):
     """A view over ground with no contour in it, its rim at ``rim``."""
     import numpy as np

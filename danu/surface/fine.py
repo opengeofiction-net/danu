@@ -129,6 +129,8 @@ class Prepared:
     sea: np.ndarray           # over good, where the 3 arcsecond DEM is zero
     held: np.ndarray | None = None   # over good: the graded waterways (#372), None without any
     wall: np.ndarray | None = None   # over outer: the cliffs (#191), None without any
+    lines: object = None             # over good, in its cells: the contours, for the thin plate (#408)
+    lakes: np.ndarray | None = None  # over good: cells a lake covers, for the clamp with the plate
 
 
 @dataclass
@@ -424,7 +426,9 @@ class Fine:
                         self.water(good), self.up(self.surface, good),
                         self.up(self.dem, good, nearest=True) == 0,
                         self.contours.burn_held(self.fine.gt, good),
-                        self.contours.burn_wall(self.fine.gt, outer))
+                        self.contours.burn_wall(self.fine.gt, outer),
+                        self.contours.lines(self.fine.gt, good) if self.params.plate else None,
+                        self.contours.burn_lakes(self.fine.gt, good) if self.params.plate else None)
 
     def take(self, p: Prepared, solved: Solved, shaded: dict | None = None) -> list[tuple[int, int]]:
         """Keep what a solve found: the DEM of every tile of its view, with
@@ -518,17 +522,24 @@ def solve(p: Prepared, shape: tuple[int, int], params: Params, lib=None) -> Solv
     # the rim at the coarse surface, on the sides with ground beyond them -
     # local.resolve_window's rule, for its reason
     rows, cols = shape
-    if good.y0 > 0:
-        first[0, :] = p.rim[0, :]
-    if good.y1 < rows - 1:
-        first[-1, :] = p.rim[-1, :]
-    if good.x0 > 0:
-        first[:, 0] = p.rim[:, 0]
-    if good.x1 < cols - 1:
-        first[:, -1] = p.rim[:, -1]
-    surface = lib.diffuse(first, mask=mask, water=water,
-                          wall=np.ascontiguousarray(p.wall[inner]) if p.wall is not None else None)
+    # two deep for the plate, which is fourth order
+    deep = 2 if params.plate else 1
+    keep = np.zeros(first.shape, np.uint8) if params.plate else None
+    for side, beyond in (((slice(0, deep), slice(None)), good.y0 > 0),
+                         ((slice(-deep, None), slice(None)), good.y1 < rows - 1),
+                         ((slice(None), slice(0, deep)), good.x0 > 0),
+                         ((slice(None), slice(-deep, None)), good.x1 < cols - 1)):
+        if beyond:
+            first[side] = p.rim[side]
+            if keep is not None:
+                keep[side] = 1
+    wall = np.ascontiguousarray(p.wall[inner]) if p.wall is not None else None
     cons = p.constraints[inner]
+    if params.plate:
+        surface = lib.diffuse_plate(first, cons, isofill_lib.Plate.of(params), nodata=NODATA, mask=mask,
+                                    water=water, wall=wall, held=p.held, keep=keep, lines=p.lines)
+    else:
+        surface = lib.diffuse(first, mask=mask, water=water, wall=wall)
     # the clamp's sea is a global decision, read off the coarse DEM - but only
     # for a cell the clamp would have offered it: one the fill left under half
     # a metre and nothing burned. Read off the coarse DEM alone, a cell at the
@@ -539,7 +550,7 @@ def solve(p: Prepared, shape: tuple[int, int], params: Params, lib=None) -> Solv
     sea = p.sea & (np.abs(surface) < 0.5) & (cons == NODATA)
     if water is not None:
         sea |= water != 0
-    dem = clamp_patch(surface, cons, np.where(sea, 0, 1))
+    dem = clamp_patch(surface, cons, np.where(sea, 0, 1), plate=params.plate, lakes=p.lakes)
     view = (slice(p.view.y0 - good.y0, p.view.y1 - good.y0 + 1),
             slice(p.view.x0 - good.x0, p.view.x1 - good.x0 + 1))
     return Solved(dem[view], surface[view], complete, dem)

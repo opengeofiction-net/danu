@@ -116,6 +116,9 @@ class FakeContours:
     def burn_wall(self, gt, box):
         return None
 
+    def burn_lakes(self, gt, box):
+        return None                     # for the clamp with the plate (#408)
+
     # saddles' passes (#191), by (square, node id)
     def saddle_lines(self, square, node_id):
         return self.saddles.get((square, node_id), [])
@@ -144,13 +147,13 @@ def driver_over(monkeypatch, gesture_ms=1, idle_ms=10_000):
     calls = []
     # Stubbed at `prepared`, which is where the driver splits the work: what
     # it returns goes to a worker as arrays. The shape matters - the driver
-    # unpacks it into the job - so this returns the same ten things the real
-    # one does, with the box standing in for `good` and `grown`, and no
-    # graded waterway held in it and no cliff.
+    # unpacks it into the job - so this returns the same eleven things the
+    # real one does, with the box standing in for `good` and `grown`, and no
+    # graded waterway held in it, no cliff and no lines for the plate.
     monkeypatch.setattr(surface_preview, 'prepared',
                         lambda kept, box, p, **kw: (calls.append(box),
                                                     (None, None, None, None, box, box,
-                                                     kept.shape, p, None, None))[1])
+                                                     kept.shape, p, None, None, None))[1])
     monkeypatch.setattr(local, 'resolve_window',
                         lambda cons, mask, water, previous, good, grown, shape, params,
                         **kw: (zeros[good.slice], good))
@@ -635,6 +638,9 @@ def test_the_clamp_sees_the_contour_that_was_just_drawn(qtbot, monkeypatch):
             a = np.full(box.shape, NODATA, np.float32)
             a[box.shape[0] // 2, :] = NEW_ELE        # a contour across the window
             return a
+
+        def burn_lakes(self, gt, box):
+            return None
 
     kept.contours = BurnsTheNewContour()
     # the fill guessed something else entirely for that ground

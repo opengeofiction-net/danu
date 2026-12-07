@@ -1629,7 +1629,7 @@ def _interpolate_library(lib, ds, cont: Path, mask: Path, water: Path | None, pa
         l_ds = None
     plate = ln = None
     if params.plate:
-        plate = _plate_of(params)
+        plate = isofill_lib.Plate.of(params)
         if lines is not None:
             ln = plate_lines.read(lines, ds.GetGeoTransform())
     result = lib.run(cons, params, mask=m, water=w, nodata=nodata, keep_pass1=pass1 is not None,
@@ -1697,7 +1697,7 @@ def _interpolate_binary(cont: Path, mask: Path, water: Path | None, params: Para
         cmd += ['--wall', str(wall)]
     plate: list[str] = []
     if params.plate:
-        plate = _plate_of(params).flags() + (['--lines', str(lines)] if lines is not None else [])
+        plate = isofill_lib.Plate.of(params).flags() + (['--lines', str(lines)] if lines is not None else [])
     tail = list(extra or []) + [str(cont), str(out)]
     # which of the two ran, in the zone's own log. The library and the binary
     # are held equal cell for cell by the golden test, so this is not a warning
@@ -1719,12 +1719,6 @@ def _interpolate_binary(cont: Path, mask: Path, water: Path | None, params: Para
         err = run.stderr.split('usage: isofill', 1)[0].strip() or 'it printed its usage: a flag it does not take'
         raise RuntimeError(f'isofill failed ({run.returncode}): {err[-2000:]}\n{" ".join(cmd)}')
     return out
-
-def _plate_of(params: Params) -> isofill_lib.Plate:
-    """The plate's settings for isofill, at the params' resolution."""
-    return isofill_lib.Plate(tension=params.plate_tension, band=params.plate_band,
-                             kink=params.plate_kink, steps=params.plate_steps)
-
 
 def clamp(rounded: Path, cont: Path, water: Path | None, work: Path, log: Log = _quiet,
           params: Params | None = None) -> Path:

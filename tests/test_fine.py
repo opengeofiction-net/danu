@@ -145,6 +145,12 @@ class Drawn:
     def burn_wall(self, gt, box):
         return None                     # nor a cliff (#191)
 
+    def lines(self, gt, box):
+        return None                     # the plate holds the cells at their levels (#408)
+
+    def burn_lakes(self, gt, box):
+        return None                     # no lake
+
 
 def drawn():
     from danu.surface import fine

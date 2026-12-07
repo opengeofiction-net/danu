@@ -130,7 +130,7 @@ def test_the_lines_take_the_staircase_out_of_a_plane(tmp_path):
     gpkg = _contours(tmp_path / 'c.gpkg')
     cons = _burn(gpkg, tmp_path / 'c.tif').astype(np.float32)
     p = params.load().with_arcsec(3)
-    plate = build._plate_of(_on(p))
+    plate = isofill_lib.Plate.of(_on(p))
     lines = plate_lines.read(gpkg, GT)
     bare, _ = lib.run(cons, p, nodata=NODATA, edge_void=False, plate=plate)
     lined, _ = lib.run(cons, p, nodata=NODATA, edge_void=False, plate=plate, lines=lines)
@@ -229,3 +229,21 @@ def test_the_clamp_keeps_what_the_lines_moved_and_puts_back_zero_and_lakes(tmp_p
     assert got[1, 1] == pytest.approx(41.5, abs=0.06)
     assert got[2, 2] == 0 and got[3, 3] == 30 and got[5, 0] == 60
     assert was[1, 1] == 40 and was[2, 2] == 0 and was[3, 3] == 30
+
+
+def test_the_box_clamp_follows_the_whole_clamps_rules_with_the_plate():
+    """``preview.clamp_patch``, the clamp for one box, keeps what the lines
+    moved and puts back zero and lakes, as ``land_clamp.clamp`` does."""
+    from danu.surface.preview import clamp_patch
+    surface = np.full((4, 4), 50, np.float32)
+    cons = np.full((4, 4), NODATA, np.float32)
+    cons[0, 0], surface[0, 0] = 40, 41.5
+    cons[1, 1], surface[1, 1] = 0, 0.3
+    cons[2, 2], surface[2, 2] = 30, 28.0
+    lakes = np.zeros((4, 4), bool)
+    lakes[2, 2] = True
+    land = np.ones((4, 4), np.float32)
+    got = clamp_patch(surface, cons, land, plate=True, lakes=lakes)
+    assert got[0, 0] == np.float32(41.5) and got[1, 1] == 0 and got[2, 2] == 30
+    was = clamp_patch(surface, cons, land)
+    assert was[0, 0] == 40 and was[1, 1] == 0 and was[2, 2] == 30

@@ -7202,7 +7202,14 @@ now the plate's. A contour at zero still goes back to zero, and a burned
 cell inside a lake to the lake's level, since a shore cell whose centre is
 in the water could have been carried below it.
 
-Off for now: the editor's box solves (`local`, `fine`) do not run the plate
-yet, and the preview would differ from the build it previews. On ellarca at
-3" the plate and its lines cost 0.5 s on a 2.0 s fill; at 1" 69.4 s became
-77.6 s and 5.4 GB 7.5 GB.
+The editor's box solves run it too, through isofill's `isofill_diffuse_plate`
+(`Isofill.diffuse_plate`): the second pass and the plate over the box, the
+rim held two cells deep since the plate is fourth order, and the lines read
+off the editor's contour layer as it is now (`Contours.lines`), so a line
+just drawn is among them. A box around an edit on the golden square is
+within 0.006 m of the whole raster's plate; a 1" view held at the 3" plate's
+surface within 0.081 m of the whole 1" build. `clamp_patch` follows the
+clamp's rules, the lakes burned for the window (`Contours.burn_lakes`).
+
+On ellarca at 3" the plate and its lines cost 0.5 s on a 2.0 s fill; at 1"
+69.4 s became 77.6 s and 5.4 GB 7.5 GB.
