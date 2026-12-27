@@ -101,11 +101,20 @@ def _read_plain(path: Path) -> tuple[QImage, pc.Placement, Path]:
     if not size.isValid():
         raise pc.PictureError(f'{path.name} is not a picture Danu can read: {reader.errorString()}')
     w, h = size.width(), size.height()
+    image = None
     if w * h > MAX_PIXELS:
         k = math.sqrt(MAX_PIXELS / (w * h))
-        reader.setScaledSize(QSize(max(1, int(w * k)), max(1, int(h * k))))
-    image = reader.read()
+        bw, bh = max(1, int(w * k)), max(1, int(h * k))
+        # Qt reads a PNG whole before it scales it, and refuses one past its
+        # allocation limit; GDAL reads it smaller row by row
+        image = _read_smaller(path, bw, bh)
+        if image is None:
+            reader.setScaledSize(QSize(bw, bh))
+    if image is None:
+        image = reader.read()
     if image.isNull():
+        if w * h > MAX_PIXELS:
+            raise pc.PictureError(f'{path.name} is too large to read, {w} x {h} pixels: save it smaller, or as a GeoTIFF')
         raise pc.PictureError(f'{path.name} could not be read: {reader.errorString()}')
     text = cal.read_text(encoding='latin-1')
     placement = pc.from_cal(text, w, h) if cal.suffix.lower() == '.cal' else pc.from_world(text)
@@ -148,6 +157,31 @@ def _read_geotiff(path: Path) -> tuple[QImage, pc.Placement, Path | None]:
     w, h = ds.RasterXSize, ds.RasterYSize
     k = min(1.0, math.sqrt(MAX_PIXELS / (w * h)))
     bw, bh = max(1, int(w * k)), max(1, int(h * k))
+    return _pixels(ds, bw, bh), _rescaled(tuple(gt), bw / w, bh / h), None
+
+
+def _read_smaller(path: Path, bw: int, bh: int) -> QImage | None:
+    """A plain picture read at ``bw`` x ``bh`` through GDAL, or None where
+    GDAL is not there or does not read it."""
+    try:
+        from osgeo import gdal
+    except ImportError:
+        return None
+    gdal.UseExceptions()
+    try:
+        ds = gdal.Open(str(path))
+        if ds.RasterCount == 1 and ds.GetRasterBand(1).GetColorTable() is not None:
+            ds = gdal.Translate('', ds, format='VRT', rgbExpand='rgba')
+        if any(ds.GetRasterBand(i + 1).DataType != gdal.GDT_Byte for i in range(ds.RasterCount)):
+            return None
+        return _pixels(ds, bw, bh)
+    except RuntimeError:
+        return None
+
+
+def _pixels(ds, bw: int, bh: int) -> QImage:
+    """An 8-bit GDAL dataset's pixels, read at ``bw`` x ``bh``."""
+    from osgeo import gdal
     n = ds.RasterCount
     bands = [ds.GetRasterBand(i + 1).ReadAsArray(buf_xsize=bw, buf_ysize=bh) for i in range(n)]
     interp = [ds.GetRasterBand(i + 1).GetColorInterpretation() for i in range(n)]
@@ -166,8 +200,7 @@ def _read_geotiff(path: Path) -> tuple[QImage, pc.Placement, Path | None]:
     for i in range(3):
         rgba[..., i] = bands[i]
     rgba[..., 3] = 255 if alpha is None else alpha
-    image = QImage(rgba.data, bw, bh, 4 * bw, QImage.Format.Format_RGBA8888).copy()
-    return image, _rescaled(tuple(gt), bw / w, bh / h), None
+    return QImage(rgba.data, bw, bh, 4 * bw, QImage.Format.Format_RGBA8888).copy()
 
 
 def read(path: Path) -> Loaded:
