@@ -122,6 +122,30 @@ def test_a_big_picture_placed_by_a_world_file_is_read_smaller_in_the_same_place(
         assert (got.x(), got.y()) == pytest.approx(m.lonlat_to_scene(lon, lat), abs=1e-3)
 
 
+def test_a_png_past_qts_allocation_limit_is_still_read_smaller(pictures, tmp_path, monkeypatch):
+    """Qt decodes a PNG whole before scaling it, and refuses one over its
+    allocation limit: a 19,139 x 13,825 sketch failed with "Unable to read
+    image data"."""
+    pytest.importorskip('osgeo')
+    from PySide6.QtGui import QImageReader
+    monkeypatch.setattr(ui_picture, 'MAX_PIXELS', 1024 * 1024)
+    path = tmp_path / 'big.png'
+    image = QImage(6000, 6000, QImage.Format.Format_RGB32)      # 137 MB decoded
+    image.fill(QColor(200, 40, 40))
+    assert image.save(str(path))
+    path.with_suffix('.pgw').write_text('10\n0\n0\n-10\n14400005\n-3000005\n')
+    before = QImageReader.allocationLimit()
+    QImageReader.setAllocationLimit(64)
+    try:
+        loaded = ui_picture.read(path)
+    finally:
+        QImageReader.setAllocationLimit(before)
+    top = loaded.levels[0]
+    assert (top.width(), top.height()) == (1024, 1024)
+    assert QColor(top.pixel(500, 500)).red() == 200
+    assert pc.corner(loaded.placement, top.width(), top.height()) == pytest.approx((14460000, -3060000))
+
+
 def test_an_upper_case_world_file_is_watched(tmp_path):
     path = tmp_path / 'sketch.png'
     assert tmp_path / 'sketch.PGW' in pc.watched(path)
