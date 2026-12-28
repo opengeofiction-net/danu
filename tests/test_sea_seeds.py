@@ -83,6 +83,22 @@ def test_an_islet_closer_to_the_shore_than_the_step_puts_no_sea_seed_on_the_land
     assert (every[:, 1] < SHORE).any(), 'the fixture must step a sea seed across the shore'
 
 
+def test_a_long_straight_segment_is_seeded_all_along_it(tmp_path):
+    """A shore drawn with one node at each end. A pair of seeds at its middle
+    left most of it beyond the mask's reach: the sea beside it unmasked, and
+    the fill's overshoot standing there as land (Cosperica, 2026-12-28)."""
+    path = layer(tmp_path, [(-5, SHORE + 0.3), (COLS + 5, SHORE + 0.3)])
+    water, land, gone = seeds(path)
+    assert gone == [0, 0]
+    for pts in (water, land):
+        cols = np.sort(pts[(pts[:, 0] >= 0) & (pts[:, 0] < COLS), 0])
+        assert cols[0] <= 2 and cols[-1] >= COLS - 3 and np.diff(cols).max() <= sea_mask.DENSE_STEP + 1
+    mask = sea_mask.sea_window(water, land, 0, 0, COLS, ROWS, (ROWS, COLS))
+    assert not mask[:SHORE - 1].any(), 'land north of the shore masked as sea'
+    south = mask[SHORE + 2:SHORE + sea_mask.MAX_CELLS - 3]
+    assert south.all(), 'sea within reach of the shore left unmasked'
+
+
 def coast(tmp_path):
     """The real thing: N20E086's coastline round the two islets, on a 3"
     grid over it, as the build's own GeoPackage and reference raster."""
