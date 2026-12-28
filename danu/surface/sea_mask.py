@@ -19,7 +19,7 @@
 # Every segment still has a left and a right:
 #
 #   * seed a cell a little to the left of every segment as land, and one a
-#     little to the right as water
+#     little to the right as water, every couple of cells along it
 #   * every other cell takes the side of whichever seed is nearest
 #
 # Which side of the nearest coastline you are on, in other words - a side field
@@ -150,8 +150,31 @@ def _odd_crossings(segs: np.ndarray, own: np.ndarray, probes: np.ndarray, chunk:
     return out
 
 
+# how far apart the seeds are along a coastline segment, in cells
+DENSE_STEP = 2.0
+
+
+def _stepped(segs: np.ndarray, side: float) -> tuple[np.ndarray, int]:
+    """The cells SIDE_STEP off one side of every segment - ``side`` 1 for the
+    left of travel, land, and -1 for the right, water - every DENSE_STEP cells
+    along it, and how many were dropped for stepping across a coastline."""
+    d = segs[:, 2:] - segs[:, :2]
+    length = np.hypot(d[:, 0], d[:, 1])
+    u = d / length[:, None]
+    n = np.maximum(1, np.ceil(length / DENSE_STEP)).astype(np.int64)
+    own = np.repeat(np.arange(len(segs)), n)
+    k = np.arange(n.sum()) - np.repeat(np.cumsum(n) - n, n)
+    on = segs[own, :2] + d[own] * ((k + 0.5) / n[own])[:, None]
+    left = np.stack([u[own, 1], -u[own, 0]], axis=1)
+    at = on + side * left * SIDE_STEP
+    across = _odd_crossings(segs, own, np.concatenate([on, at], axis=1))
+    cells = np.trunc(at[~across]).astype(np.int64)        # int(), as it always was
+    return np.unique(cells, axis=0), int(across.sum())
+
+
 def seed_points(layer, gt, dropped: list | None = None):
-    """Points just off each side of every coastline segment.
+    """Points just off each side of every coastline segment, every DENSE_STEP
+    cells along it.
 
     Returns (water, land) as lists of (col, row).
 
@@ -168,63 +191,26 @@ def seed_points(layer, gt, dropped: list | None = None):
     N20E086, where the bloom ran five kilometres. Detail finer than the step
     gives no seeds where it is; the shore round it gives plenty. ``dropped``,
     a list, is given how many went, (water, land).
+
+    All along the segment, not once at its middle, because a coastline may be
+    drawn with a node every few kilometres. One pair of seeds per segment then
+    leaves the mask to whichever happens to be nearer, and past MAX_CELLS
+    from both to nothing at all: on Cosperica's coast, segments up to 15 km
+    long, wedges of low land behind the shore went to the sea, 93 km2 of it,
+    and blocks of the fill's overshoot stood seaward of it as land
+    (2026-12-28). A node every 100 m along the same coastline, its shape
+    unchanged, cleared both.
     """
     segs = _segments(layer, gt)
     if not len(segs):
         if dropped is not None:
             dropped[:] = [0, 0]
         return [], []
-    d = segs[:, 2:] - segs[:, :2]
-    u = d / np.hypot(d[:, 0], d[:, 1])[:, None]
-    mid = (segs[:, :2] + segs[:, 2:]) / 2
-    left = np.stack([u[:, 1], -u[:, 0]], axis=1)          # land
-    own = np.arange(len(segs))
-    out = []
-    for normal in (-left, left):                          # water, then land
-        at = mid + normal * SIDE_STEP
-        across = _odd_crossings(segs, own, np.concatenate([mid, at], axis=1))
-        cells = np.trunc(at[~across]).astype(np.int64)    # int(), as it always was
-        out.append((list(map(tuple, cells.tolist())), int(across.sum())))
-    (water, w_gone), (land, l_gone) = out
+    water, w_gone = _stepped(segs, -1.0)
+    land, l_gone = _stepped(segs, 1.0)
     if dropped is not None:
         dropped[:] = [w_gone, l_gone]
-    return water, land
-
-
-# how far apart the water seeds are along a coastline segment when they are
-# laid for the dry side to be weighed against (``dense_water_seeds``), in cells
-DENSE_STEP = 2.0
-
-
-def dense_water_seeds(layer, gt) -> list:
-    """Points just off the water side of every coastline segment, every
-    DENSE_STEP cells along it rather than once at its middle, as ``seed_points``
-    lays them.
-
-    For the dry side alone. A segment's single water seed is enough to sort
-    water from land, where the clamp's connectivity settles the sea anyway, but
-    dry ground is the clamp's to keep whatever it joins, so it is weighed
-    against water all along the shore. A long straight coastline - the line
-    closing roantra's inland sea r470435 off from the open sea - has one water
-    seed half way along it, and the dry seeds round its ends took the sea
-    beside them for land: a spike and a wedge of 1 m in N46E028 and a block in
-    N44E026 (2026-11-12). Seeds stepped across a coastline are dropped, as
-    there."""
-    segs = _segments(layer, gt)
-    if not len(segs):
-        return []
-    d = segs[:, 2:] - segs[:, :2]
-    length = np.hypot(d[:, 0], d[:, 1])
-    u = d / length[:, None]
-    n = np.maximum(1, np.ceil(length / DENSE_STEP)).astype(np.int64)
-    own = np.repeat(np.arange(len(segs)), n)
-    k = np.arange(n.sum()) - np.repeat(np.cumsum(n) - n, n)
-    t = (k + 0.5) / n[own]
-    on = segs[own, :2] + d[own] * t[:, None]
-    water = -np.stack([u[own, 1], -u[own, 0]], axis=1)    # right of travel
-    at = on + water * SIDE_STEP
-    across = _odd_crossings(segs, own, np.concatenate([on, at], axis=1))
-    return list(map(tuple, np.unique(np.trunc(at[~across]).astype(np.int64), axis=0).tolist()))
+    return list(map(tuple, water.tolist())), list(map(tuple, land.tolist()))
 
 
 def lake_seeds(src_path, gt, cols, rows, scratch):
@@ -358,7 +344,7 @@ def sea_mask(src_path, ref_path, out_path, log=None, dry_path=None):
 
     ``dry_path``, given, gets the ground those rings say is dry: nearer a seed
     just outside a sea-level body than any water seed, within the same reach,
-    and than the coastline's water side laid densely (``dense_water_seeds``).
+    and than the coastline's own water seeds.
     The clamp keeps it land. A coastline's land side is not added to it: one
     drawn backwards would turn sea into land, and a ring cannot be backwards.
     A ring drawn in the wrong place can still be wrong: its dry side is taken
@@ -383,10 +369,11 @@ def sea_mask(src_path, ref_path, out_path, log=None, dry_path=None):
         water_pts, land_pts = seed_points(layer, gt, gone)
         say(f'  {len(water_pts)} water seeds and {len(land_pts)} land; {gone[0]} and {gone[1]} dropped, '
             'stepped across a coastline')
-        # only for the dry side to be weighed against: with no water at sea
-        # level there are no dry seeds, and the mask is as it always was
+        # the coastline's own water side, for the dry side to be weighed
+        # against: dry ground is the clamp's to keep whatever it joins. With
+        # no water at sea level there are no dry seeds and it is not used
         if dry_path and lake_land:
-            dense = dense_water_seeds(layer, gt)
+            dense = list(water_pts)
     if lake_water or lake_land:
         say(f'  water at sea level: {len(lake_water)} seeds inside its rings and {len(lake_land)} outside')
     water_pts = water_pts + lake_water

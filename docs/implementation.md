@@ -7249,3 +7249,24 @@ The tests that hold a box or a view to the whole build to a millimetre
 (`test_local_solve`, `test_preview`, `test_fine_view`'s `both`) run the
 second pass alone, which is local; the plate's boxes and views have tests
 of their own, to 5 and 20 cm.
+
+## Sea seeds all along a coastline segment
+
+`seed_points` laid one pair of seeds per coastline segment, at its middle.
+That is enough where the coast is drawn finely, as the main map's mostly is,
+and fails where it is drawn with a node every few kilometres. The mask sorts a
+cell by its nearer seed within `MAX_CELLS`, so along a long segment the cells
+beside it are either out of reach of both seeds or decided by seeds of the
+segments round its ends.
+
+Cosperica's coast has segments up to 15 km long. A 1" build of it (December
+2026) had 93 km2 of low land behind the shore at 0 m, in wedges with straight
+edges, and blocks of the fill's overshoot standing seaward of the coast as
+land a few metres high. The same squares with a node every 100 m along the
+coastline, its shape unchanged, had neither.
+
+The seeds are now laid every `DENSE_STEP` cells along each segment, both
+sides, each one still dropped if the step to it crosses a coastline. The water
+side had been laid this way since November for the dry seeds to be weighed
+against (`dense_water_seeds`, the line closing roantra's inland sea); that
+pass now takes the mask's own water seeds. The golden surface is unchanged.
