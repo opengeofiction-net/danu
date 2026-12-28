@@ -540,13 +540,24 @@ class ZoneEditor(QObject):
             self.say(f'importing {zone}…')
 
     def open_square(self, cell: SquareName) -> bool:
-        """A square opened from the map: from here if its zone is, or the
-        zone imported first. True if the double-click was this map's."""
+        """A square opened from the map: from the directory open now if it
+        holds the square, else from here if its zone is, or the zone imported
+        first. True if the double-click was this map's.
+
+        The open directory first, because it need not be the import root's: a
+        set opened from another directory - one named on the command line, or
+        chosen in File › Open - moved to the import root's copy of the zone on
+        the first square opened beyond the set, or imported the zone to make
+        one."""
+        w = self.window
+        if w.zone_dir is not None and cell in list_squares(w.zone_dir):
+            ws = w.working_set
+            w.open_working_set(w.zone_dir, cell, ws.size if ws is not None else w.settings.size)
+            return True
         zone = self.zone_of(cell)
         if zone is None:
             self.say(f'{cell} is in no zone')
             return True
-        w = self.window
         zone_dir = w.settings.import_root / zone
         if zone_dir.is_dir() and cell in list_squares(zone_dir):
             w.open_working_set(zone_dir, cell, w.settings.size)

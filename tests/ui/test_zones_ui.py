@@ -226,6 +226,26 @@ def test_a_square_here_already_opens_without_an_import(way_in, qtbot):
     assert w.working_set.centre == S(87, 21)
 
 
+def test_a_square_in_the_open_directory_opens_from_it_not_the_import_root(way_in, qtbot, tmp_path):
+    """A set opened from a directory of its own - the command line's, say -
+    stays in it: the zones map used to open the import root's copy of the
+    zone, importing it first."""
+    from tests.test_drop import osm
+    w = way_in
+    own = tmp_path / 'elsewhere' / 'gobras'
+    own.mkdir(parents=True)
+    for name in ('N20E086_Gobras_City', 'N21E089_Far_Off'):
+        (own / f'{name}.osm.xz').write_bytes(osm(1))
+    with qtbot.waitSignal(w.loader.finished, timeout=15000):
+        w.open_working_set(own, S(86, 20), 1)
+    assert w.zone_dir == own and S(89, 21) not in w.working_set.squares
+    w.importer.import_zone = w.importer.refresh = lambda *a: pytest.fail('imported')
+    with qtbot.waitSignal(w.loader.finished, timeout=15000):
+        assert w.zone_editor.open_square(S(89, 21))
+    assert w.zone_dir == own and w.working_set.centre == S(89, 21) and w.working_set.size == 1
+    assert not (w.settings.import_root / 'gobras').exists()
+
+
 def test_inside_the_open_set_the_map_is_the_editors(way_in):
     w = way_in
     opened = []
