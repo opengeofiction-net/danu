@@ -211,6 +211,33 @@ def test_the_layers_popup_grows_for_the_rows(window, tmp_path):
     assert menu.actions()[-1] is controls.pictures_held
 
 
+def test_closing_a_picture_with_the_layers_popup_open_leaves_the_other_rows_shown(window, tmp_path, qtbot):
+    window.pictures.runner = lambda job: job.run()
+    window.show()
+    menu = window.controls.layers.menu()
+    for name in ('one.png', 'two.png', 'three.png'):
+        window.open_picture(sketch(tmp_path, name))
+    menu.popup(window.mapToGlobal(window.rect().center()))
+    qtbot.waitUntil(menu.isVisible)
+    chooser = window.pictures_chooser
+    chooser.rows[0][4].click()
+    qtbot.wait(50)
+    assert menu.isVisible()
+    assert [r[0].name for r in chooser.rows] == ['two.png', 'three.png']
+    assert chooser.height() == chooser.sizeHint().height()
+    for _, box, _, _, close in chooser.rows:
+        assert box.isVisible() and close.isVisible()
+        assert chooser.rect().contains(close.geometry())
+    # and the last one closed leaves the hint, the menu no taller than it needs
+    tall = menu.height()
+    chooser.rows[0][4].click()
+    chooser.rows[0][4].click()
+    qtbot.wait(50)
+    assert not chooser.rows and menu.height() < tall
+    assert chooser.height() == chooser.sizeHint().height()
+    menu.close()
+
+
 def geotiff(tmp_path, epsg, gt, w=40, h=20, dtype='Byte'):
     gdal = pytest.importorskip('osgeo.gdal')
     from osgeo import osr

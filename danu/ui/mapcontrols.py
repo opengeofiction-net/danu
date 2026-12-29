@@ -17,7 +17,7 @@ A child of the **view**, not of its viewport, for the reason
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPalette, QPen, QPixmap
 from PySide6.QtWidgets import QButtonGroup, QMenu, QToolButton, QWidget, QWidgetAction
 
@@ -328,6 +328,11 @@ class MapControls(QWidget):
                 self.pictures_held.setDefaultWidget(pictures)
                 menu.addAction(self.pictures_held)
                 menu.aboutToShow.connect(lambda: self._fit_pictures(menu))
+                # and while it is open: a picture closed from its own row
+                # left the menu at the old measure, the other rows out of sight.
+                # A turn of the event loop on, once the new rows have a size
+                pictures.pictures.changed.connect(
+                    lambda: QTimer.singleShot(0, lambda: menu.isVisible() and self._fit_pictures(menu)))
             self.layers.setMenu(menu)
             self.layers.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         column.end_group()
@@ -444,6 +449,8 @@ class MapControls(QWidget):
         after. Last in the menu, so taking it out and back keeps the order."""
         menu.removeAction(self.pictures_held)
         menu.addAction(self.pictures_held)
+        if menu.isVisible():
+            menu.resize(menu.sizeHint())
 
     def _button(self, text: str, tip: str, column: _Column, checkable: bool = False,
                 paint=None, lit: bool = False) -> QToolButton:
