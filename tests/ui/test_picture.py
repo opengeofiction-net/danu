@@ -266,6 +266,29 @@ def test_open_picture_is_in_the_file_menu_and_its_refusal_said(window, tmp_path,
     assert [i.name for i in window.pictures.items] == ['sketch.png']
 
 
+def test_the_open_picture_dialog_starts_in_the_folder_last_opened_from(window, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QFileDialog
+    window.pictures.runner = lambda job: job.run()
+    where = tmp_path / 'notes'
+    where.mkdir()
+    started = []
+
+    def ask(parent, title, start, *a):
+        started.append(start)
+        return str(sketch(where)), ''
+    monkeypatch.setattr(QFileDialog, 'getOpenFileName', ask)
+    window.open_picture_action.trigger()
+    assert started[-1] != str(where)
+    # no picture left open, as after another square is opened: the folder is still the start
+    window.pictures.clear()
+    assert not window.pictures.items
+    window.open_picture_action.trigger()
+    assert started[-1] == str(where)
+    # a folder since removed is not offered
+    window.settings.picture_dir = tmp_path / 'gone'
+    assert window.settings.picture_dir is None
+
+
 def test_a_geotiff_placed_by_control_points_without_a_projection_is_refused(pictures, tmp_path, qtbot):
     gdal = pytest.importorskip('osgeo.gdal')
     gdal.UseExceptions()
