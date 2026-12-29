@@ -947,12 +947,13 @@ class MainWindow(QMainWindow):
         """File › Open picture… (#389): a sketch already fitted, shown under
         the contours. One already open is read again."""
         if path is None:
-            items = self.pictures.items
-            start = str(items[-1].path.parent) if items else str(self.zone_dir or Path.home())
+            # the folder the last one came from, kept between squares and runs
+            start = str(self.settings.picture_dir or self.zone_dir or Path.home())
             name, _ = QFileDialog.getOpenFileName(self, 'Open picture', start, PICTURE_FILTER)
             if not name:
                 return
             path = Path(name)
+            self.settings.picture_dir = path.parent
         self.pictures.open(path, asked=True)
 
     def _picture_opened(self, item) -> None:

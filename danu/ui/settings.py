@@ -173,6 +173,17 @@ class Settings:
         self.q.setValue('squares/import_root', str(path) if path else '')
 
     @property
+    def picture_dir(self) -> Path | None:
+        """The folder File › Open picture last opened one from, while it is
+        still there."""
+        v = self.q.value('pictures/dir', '')
+        return Path(v) if v and Path(v).is_dir() else None
+
+    @picture_dir.setter
+    def picture_dir(self, path: Path | None):
+        self.q.setValue('pictures/dir', str(path) if path else '')
+
+    @property
     def size(self) -> int:
         try:
             n = int(self.q.value('squares/size', 3))
